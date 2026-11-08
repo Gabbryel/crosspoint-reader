@@ -497,7 +497,7 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
 
   int marginTop, marginRight, marginBottom, marginLeft;
   renderer.getOrientedViewableTRBL(&marginTop, &marginRight, &marginBottom, &marginLeft);
-  marginTop += SETTINGS.screenMargin;
+  marginTop += readerTopInset();
   marginLeft += SETTINGS.screenMargin;
 
   std::string chapterTitle;
@@ -545,7 +545,7 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
       renderer.getOrientedViewableTRBL(&top, &right, &bottom, &left);
       auto lookup = makeUniqueNoThrow<DictionaryWordSelectActivity>(renderer, mappedInput, std::move(page),
                                                                     left + SETTINGS.screenMargin,
-                                                                    top + SETTINGS.screenMargin, clipping.text);
+                                                                    top + readerTopInset(), clipping.text);
       if (!lookup) {
         LOG_ERR("CLIP", "OOM: dictionary lookup activity");
         requestUpdate();
@@ -588,7 +588,7 @@ void EpubReaderActivity::openFootnoteSelect(const bool reopenMenuOnCancel) {
   int orientedMarginTop, orientedMarginRight, orientedMarginBottom, orientedMarginLeft;
   renderer.getOrientedViewableTRBL(&orientedMarginTop, &orientedMarginRight, &orientedMarginBottom,
                                    &orientedMarginLeft);
-  orientedMarginTop += SETTINGS.screenMargin;
+  orientedMarginTop += readerTopInset();
   orientedMarginLeft += SETTINGS.screenMargin;
   auto selector = makeUniqueNoThrow<EpubReaderFootnoteSelectActivity>(renderer, mappedInput, std::move(page),
                                                                       orientedMarginLeft, orientedMarginTop);
@@ -1635,7 +1635,7 @@ void EpubReaderActivity::renderBook() {
   int orientedMarginTop, orientedMarginRight, orientedMarginBottom, orientedMarginLeft;
   renderer.getOrientedViewableTRBL(&orientedMarginTop, &orientedMarginRight, &orientedMarginBottom,
                                    &orientedMarginLeft);
-  orientedMarginTop += SETTINGS.screenMargin;
+  orientedMarginTop += readerTopInset();
   orientedMarginLeft += SETTINGS.screenMargin;
   orientedMarginRight += SETTINGS.screenMargin;
 
@@ -2327,7 +2327,7 @@ int EpubReaderActivity::clippingAtPoint(const Page& page, const int x, const int
       if (width <= 0) continue;
       const uint16_t index = wordIndex++;
       const Rect rect =
-          clippingWordRect(renderer, fontId, line, i, top + SETTINGS.screenMargin, left + SETTINGS.screenMargin, width);
+          clippingWordRect(renderer, fontId, line, i, top + readerTopInset(), left + SETTINGS.screenMargin, width);
       if (x < rect.x || x >= rect.x + rect.width || y < rect.y || y >= rect.y + rect.height) continue;
       const auto range = block->wordSourceRange(i);
       for (size_t j = 0; j < CLIPPINGS.clippingCount(); ++j) {
@@ -2427,11 +2427,41 @@ void EpubReaderActivity::drawClippingHighlights(const Page& page, const int font
           static_cast<unsigned>(chapterClippings), static_cast<unsigned>(highlightedWords), millis() - started);
 }
 
+int EpubReaderActivity::readerTopInset() {
+  // The lane sits inside the screen margin when the margin is already taller
+  // than the lane, exactly like the bottom status bar reservation.
+  return std::max<int>(SETTINGS.screenMargin, UITheme::getInstance().getTopStatusBarHeight());
+}
+
+int EpubReaderActivity::estimatedPagesLeftInBook() const {
+  if (!epub || !section) return -1;
+  const int sectionPages = section->estimatedTotalPages();
+  if (sectionPages <= 0) return -1;
+  const int pagesLeftInSection = std::max(0, sectionPages - (section->currentPage + 1));
+
+  // Bytes of spine content after this chapter, scaled by this chapter's
+  // bytes-per-page. Spine sizes are the same figures calculateProgress() uses.
+  const size_t bookSize = epub->getBookSize();
+  const size_t prevSize = currentSpineIndex >= 1 ? epub->getCumulativeSpineItemSize(currentSpineIndex - 1) : 0;
+  const size_t cumSize = epub->getCumulativeSpineItemSize(currentSpineIndex);
+  if (bookSize == 0 || cumSize < prevSize) return pagesLeftInSection;
+  const size_t sectionBytes = cumSize - prevSize;
+  const size_t bytesAfter = bookSize > cumSize ? bookSize - cumSize : 0;
+  if (sectionBytes == 0) return pagesLeftInSection;
+
+  const float pagesAfter =
+      static_cast<float>(bytesAfter) * static_cast<float>(sectionPages) / static_cast<float>(sectionBytes);
+  const float total = static_cast<float>(pagesLeftInSection) + pagesAfter;
+  return total > 999999.0f ? 999999 : static_cast<int>(total + 0.5f);
+}
+
 void EpubReaderActivity::renderStatusBar() const {
   const int currentPage = section ? section->currentPage + 1 : 1;
   const float pageCount = section ? section->estimatedTotalPages() : 1;
   const float sectionChapterProg = (pageCount > 0) ? (static_cast<float>(currentPage) / pageCount) : 0;
   const float bookProgress = epub ? (epub->calculateProgress(currentSpineIndex, sectionChapterProg) * 100) : 0;
+
+  GUI.drawTopStatusBar(renderer, estimatedPagesLeftInBook());
 
   std::string title;
   int textYOffset = 0;

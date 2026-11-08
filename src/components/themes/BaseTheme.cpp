@@ -960,6 +960,49 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const float bookProgress, c
   }
 }
 
+void BaseTheme::drawTopStatusBar(const GfxRenderer& renderer, const int pagesLeft) {
+  const auto sb = SETTINGS.statusBarSpec();
+  const bool clockAvailable = halClock.isAvailable();
+  if (!sb.topLaneVisible(clockAvailable)) return;
+
+  const auto metrics = UITheme::getInstance().getMetrics();
+  int orientedMarginTop, orientedMarginRight, orientedMarginBottom, orientedMarginLeft;
+  renderer.getOrientedViewableTRBL(&orientedMarginTop, &orientedMarginRight, &orientedMarginBottom,
+                                   &orientedMarginLeft);
+
+  // The lane is statusBarVerticalMargin tall (see UITheme::getTopStatusBarHeight);
+  // centre the small font's line inside it.
+  const int laneHeight = metrics.statusBarVerticalMargin;
+  const int lineHeight = renderer.getLineHeight(SMALL_FONT_ID);
+  const int textY = orientedMarginTop + std::max(0, (laneHeight - lineHeight) / 2);
+
+  // Mirror the bottom lane's corner handling so the clusters never sit on a rounded corner.
+  const int corner = BoardConfig::ACTIVE.cornerRadius;
+  const int leftX = metrics.statusBarHorizontalMargin + std::max(orientedMarginLeft, corner) + 1;
+  const int rightX =
+      renderer.getScreenWidth() - metrics.statusBarHorizontalMargin - std::max(orientedMarginRight, corner);
+
+  // Left cluster: "HH:MM  DD.MM.YYYY" (12h: "H:MM PM  DD.MM.YYYY").
+  if (sb.topShowsClock() && clockAvailable) {
+    struct tm local;
+    char timeBuf[9];
+    if (halClock.localTime(local) && halClock.formatTime(timeBuf, sizeof(timeBuf), sb.clock12h)) {
+      char leftBuf[32];
+      snprintf(leftBuf, sizeof(leftBuf), "%s  %02d.%02d.%04d", timeBuf, local.tm_mday, local.tm_mon + 1,
+               local.tm_year + 1900);
+      renderer.drawText(SMALL_FONT_ID, leftX, textY, leftBuf);
+    }
+  }
+
+  // Right cluster: estimated pages left in the whole book.
+  if (sb.topShowsPagesLeft() && pagesLeft >= 0) {
+    char rightBuf[40];
+    snprintf(rightBuf, sizeof(rightBuf), tr(STR_PAGES_LEFT_FMT), pagesLeft);
+    const int w = renderer.getTextWidth(SMALL_FONT_ID, rightBuf);
+    renderer.drawText(SMALL_FONT_ID, rightX - w, textY, rightBuf);
+  }
+}
+
 void BaseTheme::drawHelpText(const GfxRenderer& renderer, Rect rect, const char* label) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   auto truncatedLabel =

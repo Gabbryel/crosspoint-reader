@@ -63,6 +63,17 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     STATUS_BAR_CLOCK_MODE_COUNT
   };
 
+  // Optional second status lane at the top of the EPUB reader page. It takes
+  // one text line off the viewport (like the bottom lane) and shows the clock
+  // with today's date and/or the estimated number of pages left in the book.
+  enum STATUS_BAR_TOP_MODE {
+    STATUS_BAR_TOP_HIDE = 0,
+    STATUS_BAR_TOP_CLOCK_DATE = 1,
+    STATUS_BAR_TOP_PAGES_LEFT = 2,
+    STATUS_BAR_TOP_CLOCK_DATE_PAGES_LEFT = 3,
+    STATUS_BAR_TOP_MODE_COUNT
+  };
+
   // Auto follows the timezone's baked DST rule; On/Off override it — the
   // escape hatch for a zone whose law changed before the firmware caught up.
   enum CLOCK_DST_MODE { CLOCK_DST_AUTO = 0, CLOCK_DST_ON = 1, CLOCK_DST_OFF = 2, CLOCK_DST_MODE_COUNT };
@@ -267,6 +278,9 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t statusBarTitle = CHAPTER_TITLE;
   uint8_t statusBarBattery = 1;
   uint8_t xtcStatusBarMode = XTC_STATUS_BAR_HIDE;
+  // Top status lane in the EPUB reader (STATUS_BAR_TOP_MODE). Off by default so
+  // a patched build behaves like stock until the user turns it on.
+  uint8_t statusBarTop = STATUS_BAR_TOP_HIDE;
   // Clock display in status bar (any board whose RTC probe succeeds)
   uint8_t statusBarClock = STATUS_BAR_CLOCK_HIDE;
   // LEGACY, kept for migration only: quarter-hour UTC offset biased by 48
@@ -481,6 +495,19 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     uint8_t progressBarMode = HIDE_PROGRESS;  // STATUS_BAR_PROGRESS_BAR
     uint8_t progressBarHeightPx = 0;          // (thickness+1)*2; 0 when the bar is hidden
     uint8_t xtcMode = XTC_STATUS_BAR_HIDE;    // XTC_STATUS_BAR_MODE
+    uint8_t topMode = STATUS_BAR_TOP_HIDE;    // STATUS_BAR_TOP_MODE
+
+    // Top lane. The clock half needs RTC hardware; the pages-left half does not,
+    // so the lane stays visible on a clock-less board when pages are enabled.
+    bool topShowsClock() const {
+      return topMode == STATUS_BAR_TOP_CLOCK_DATE || topMode == STATUS_BAR_TOP_CLOCK_DATE_PAGES_LEFT;
+    }
+    bool topShowsPagesLeft() const {
+      return topMode == STATUS_BAR_TOP_PAGES_LEFT || topMode == STATUS_BAR_TOP_CLOCK_DATE_PAGES_LEFT;
+    }
+    bool topLaneVisible(bool clockAvailable) const {
+      return topShowsPagesLeft() || (topShowsClock() && clockAvailable);
+    }
 
     bool showsProgressBar() const { return progressBarMode != HIDE_PROGRESS; }
     bool showsTitle() const { return titleMode != HIDE_TITLE; }

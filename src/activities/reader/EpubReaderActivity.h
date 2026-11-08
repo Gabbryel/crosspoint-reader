@@ -217,6 +217,14 @@ class EpubReaderActivity final : public ReaderActivity {
                       int orientedMarginBottom, int orientedMarginLeft);
   void drawClippingHighlights(const Page& page, int fontId, int orientedMarginTop, int orientedMarginLeft) const;
   void renderStatusBar() const;
+  // Pixels between the viewable top edge and the page content: the screen
+  // margin, widened to fit the optional top status lane. Every place that maps
+  // page coordinates (layout, links, dictionary/footnote selection, clippings)
+  // uses this.
+  static int readerTopInset();
+  // Estimated pages left in the whole book (current chapter exact, the rest
+  // extrapolated from this chapter's bytes-per-page). -1 when unknown.
+  int estimatedPagesLeftInBook() const;
   void applyOrientation(uint8_t orientation);
   void applyInitialOrientation() override;
   // The orientation the current layout was built for. The control center's

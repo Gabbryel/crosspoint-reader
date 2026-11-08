@@ -178,6 +178,15 @@ int UITheme::getProgressBarHeight() {
   return sb.showsProgressBar() ? (sb.progressBarHeightPx + metrics.progressBarMarginTop) : 0;
 }
 
+int UITheme::getTopStatusBarHeight() {
+  const ThemeMetrics metrics = UITheme::getInstance().getMetrics();
+  const auto sb = SETTINGS.statusBarSpec();
+  // Same hardware-agnostic reservation rule as the bottom lane: a clock-only
+  // top lane still reserves its line on a board without an RTC, so pagination
+  // never depends on the probe result.
+  return sb.topLaneVisible(true) ? metrics.statusBarVerticalMargin : 0;
+}
+
 // Centered text implementation that takes the safe area into account
 void UITheme::drawCenteredText(const GfxRenderer& renderer, Rect screen, int fontId, int y, const char* text,
                                bool black, EpdFontFamily::Style style) {

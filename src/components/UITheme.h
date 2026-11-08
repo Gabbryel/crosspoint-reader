@@ -50,6 +50,8 @@ class UITheme {
   static UIIcon getFileIcon(const std::string& filename);
   static int getStatusBarHeight();
   static int getProgressBarHeight();
+  // Height reserved above the EPUB page for the optional top status lane (0 when hidden).
+  static int getTopStatusBarHeight();
 
  private:
   BaseTheme fallbackTheme;

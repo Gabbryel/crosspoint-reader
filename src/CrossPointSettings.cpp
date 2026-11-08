@@ -327,6 +327,7 @@ CrossPointSettings::StatusBarSpec CrossPointSettings::statusBarSpec() const {
   spec.progressBarHeightPx =
       statusBarProgressBar != HIDE_PROGRESS ? static_cast<uint8_t>((statusBarProgressBarThickness + 1) * 2) : 0;
   spec.xtcMode = xtcStatusBarMode;
+  spec.topMode = statusBarTop < STATUS_BAR_TOP_MODE_COUNT ? statusBarTop : STATUS_BAR_TOP_HIDE;
   return spec;
 }
 

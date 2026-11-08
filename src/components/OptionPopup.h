@@ -75,6 +75,16 @@ class OptionPopup {
   bool handleInput(MappedInputManager& input, const std::function<void()>& requestUpdate) {
     if (!active) return false;
 
+    // A list longer than the dialog scrolls: swipe up/down pages it. Checked before
+    // the touch routing, whose swipe-end release falls through without dismissing.
+    const auto swipe = input.wasSwipe();
+    if ((swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) &&
+        totalCount() > visibleCount) {
+      pageBy(swipe == MappedInputManager::SwipeDir::Up ? 1 : -1);
+      requestUpdate();
+      return true;
+    }
+
     const freeink::ui::InputSnapshot snap = touchSnapshotFrom(input);
     if (snap.touchPressed || snap.touchReleased || snap.touchHeld) {
       // Interactions are registered on the render task; only route once the
@@ -127,7 +137,7 @@ class OptionPopup {
   bool handleButtons(const bool previous, const bool next, const bool confirm, const bool back,
                      const std::function<void()>& requestUpdate) {
     if (!active) return false;
-    const int count = std::min<int>(ownedStrings.size(), MAX_OPTIONS);
+    const int count = totalCount();
     if (previous) {
       selectedIndex = (selectedIndex - 1 + count) % count;
       requestUpdate();
@@ -183,16 +193,23 @@ class OptionPopup {
     fui::Frame<INTERACTION_CAPACITY> frame(target, device, noInput, interactions);
 
     const auto& metrics = UITheme::getInstance().getMetrics();
-    const int totalOptions = static_cast<int>(ownedStrings.size());
-    const uint8_t count = static_cast<uint8_t>(totalOptions > MAX_OPTIONS ? MAX_OPTIONS : totalOptions);
+    const int totalOptions = totalCount();
+    uint8_t count = static_cast<uint8_t>(std::min(totalOptions, MAX_OPTIONS));
+    // Windowed lists show where the highlight is ("Font Size  12/29"), so it is
+    // visible that there is more than one screen of options.
+    std::string windowTitle;
 
     fui::DialogOption options[MAX_OPTIONS];
-    for (uint8_t i = 0; i < count; ++i) {
-      options[i].label = ownedStrings[i].c_str();
-      options[i].action = ACTION_OPTION;
-      options[i].value = static_cast<int16_t>(i);
-      options[i].state = (i == selectedIndex) ? fui::StateFocused : fui::StateNormal;
-    }
+    auto fillOptions = [&](const int first, const uint8_t n) {
+      for (uint8_t i = 0; i < n; ++i) {
+        const int index = first + i;
+        options[i].label = ownedStrings[index].c_str();
+        options[i].action = ACTION_OPTION;
+        options[i].value = static_cast<int16_t>(index);  // absolute index: taps select the right entry
+        options[i].state = (index == selectedIndex) ? fui::StateFocused : fui::StateNormal;
+      }
+    };
+    fillOptions(0, count);
 
     fui::OptionDialogProps props;
     props.title = title.empty() ? nullptr : title.c_str();
@@ -245,6 +262,33 @@ class OptionPopup {
     const fui::Rect screen = device.screen();
     const int16_t width =
         fui::clampI16(std::min<int>(screen.width * 3 / 4, screen.width - metrics.optionPopupDialogSideMargin * 2));
+
+    // Show as many options as fit on the screen; a longer list becomes a window that
+    // follows the highlight (buttons) or is paged by swipes (handleInput).
+    const int maxHeight = screen.height - metrics.optionPopupDialogSideMargin * 2;
+    if (totalOptions > 1) {
+      if (count < totalOptions) {
+        windowTitle = title + "  " + std::to_string(selectedIndex + 1) + "/" + std::to_string(totalOptions);
+        props.title = windowTitle.c_str();
+      }
+      props.optionCount = count;
+      while (count > 1 && fui::optionDialogHeight(target, props, width) > maxHeight) {
+        --count;
+        props.optionCount = count;
+        if (windowTitle.empty()) {
+          windowTitle = title + "  " + std::to_string(selectedIndex + 1) + "/" + std::to_string(totalOptions);
+          props.title = windowTitle.c_str();
+        }
+      }
+    }
+    visibleCount = count;
+    if (windowStart < 0) windowStart = selectedIndex - count / 2;  // first render: center the current value
+    if (selectedIndex < windowStart) windowStart = selectedIndex;
+    if (selectedIndex >= windowStart + count) windowStart = selectedIndex - count + 1;
+    windowStart = std::max(0, std::min(windowStart, totalOptions - count));
+    fillOptions(windowStart, count);
+    props.optionCount = count;
+
     const int16_t height = fui::clampI16(fui::optionDialogHeight(target, props, width), 0, screen.height);
     const fui::Rect dialogRect = fui::centeredRect(screen, fui::Size{width, height});
 
@@ -268,17 +312,32 @@ class OptionPopup {
   }
 
  private:
-  // The dialog has no scrolling, so options past MAX_OPTIONS would render off
-  // screen anyway; a fixed cap keeps the DialogOption array on the stack and
-  // the interaction table small. +1 slot for the chrome guard rect.
+  // At most MAX_OPTIONS entries are on screen at once (fewer when they do not fit);
+  // longer lists scroll through that window. The cap keeps the DialogOption array
+  // on the stack and the interaction table small. +1 slot for the chrome guard rect.
   static constexpr int MAX_OPTIONS = 16;
   static constexpr size_t INTERACTION_CAPACITY = MAX_OPTIONS + 1;
   static constexpr freeink::ui::ActionId ACTION_OPTION = 1;
   static constexpr freeink::ui::ActionId ACTION_CHROME = 2;
 
+  int totalCount() const { return static_cast<int>(ownedStrings.size()); }
+
+  // Swipe paging: move the window by a screenful minus one (the edge entry stays
+  // visible for orientation) and keep the highlight inside it.
+  void pageBy(const int direction) {
+    const int total = totalCount();
+    const int visible = std::max(1, visibleCount);
+    const int step = std::max(1, visible - 1);
+    const int start = std::max(0, std::min((windowStart < 0 ? 0 : windowStart) + direction * step, total - visible));
+    windowStart = start;
+    selectedIndex = std::max(start, std::min(selectedIndex, start + visible - 1));
+  }
+
   void activate(int currentIndex, std::function<void(int)> onSelect) {
-    const int count = std::min<int>(ownedStrings.size(), MAX_OPTIONS);
+    const int count = totalCount();
     selectedIndex = currentIndex >= 0 && currentIndex < count ? currentIndex : 0;
+    windowStart = -1;  // centered on the current value at the first render
+    visibleCount = std::min(count, MAX_OPTIONS);
     onSelectCallback = std::move(onSelect);
     message.clear();
     uiReady = false;
@@ -291,6 +350,12 @@ class OptionPopup {
   std::string message;
   std::vector<std::string> ownedStrings;
   int selectedIndex = 0;
+  // Scroll window, laid out by render() (the render task knows the fonts and the
+  // screen) and paged by handleInput() on the loop task -- the same cross-task
+  // access as selectedIndex. A stale value only costs one frame: render() always
+  // re-clamps the window around the highlight.
+  mutable int windowStart = -1;
+  mutable int visibleCount = MAX_OPTIONS;
   std::function<void(int)> onSelectCallback;
   // Written by the render task (frame registration), routed by the loop task;
   // uiReady closes the rebuild window exactly like UiListActivity::uiReady.

@@ -323,6 +323,16 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // are selectable; SdCardFontSystem::ensureLoaded() snaps this to the nearest
   // available size (and persists the snap) whenever the family changes.
   uint8_t fontPointSize = DEFAULT_FONT_POINT_SIZE;
+  // Adds half a point to fontPointSize for vector (.ttf/.otf) families, which
+  // raster at any ppem. Always 0 for built-in and .cpfont families (bitmap sizes).
+  uint8_t fontHalfPoint = 0;
+  // The reader size in half-point units (2 * pt + half); the unit every size
+  // picker works in so vector families can offer 8, 8.5, 9 ... 22 pt.
+  uint8_t fontHalfPointSize() const { return static_cast<uint8_t>(fontPointSize * 2 + (fontHalfPoint ? 1 : 0)); }
+  void setFontHalfPointSize(uint8_t halfPts) {
+    fontPointSize = halfPts / 2;
+    fontHalfPoint = halfPts & 1;
+  }
   uint8_t lineSpacing = LINE_SPACING_120;
   uint8_t paragraphAlignment = JUSTIFIED;
   // Auto-sleep timeout setting (default 10 minutes). Legacy sleepTimeout enum values are migration-only.

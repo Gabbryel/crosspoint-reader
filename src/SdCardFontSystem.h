@@ -136,7 +136,7 @@ class SdCardFontSystem {
   TtfSource ttfSources_[4];
   std::string ttfFamily_;     // loaded vector family name ("" = none)
   int ttfFontId_ = 0;         // renderer font id for ttf_ (0 = none)
-  uint8_t ttfPointSize_ = 0;  // size ttf_ was built at
+  uint8_t ttfPointSize_ = 0;  // size ttf_ was built at, in HALF-POINT units (2*pt+half)
   // UI-size TTF fallbacks (share ttfSources_); parallel to their renderer font ids.
   std::vector<std::unique_ptr<TtfEpdFont>> ttfUi_;
   std::vector<int> ttfUiIds_;

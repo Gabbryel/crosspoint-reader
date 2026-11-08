@@ -52,6 +52,14 @@ inline constexpr uint8_t VECTOR_READER_POINT_SIZES[] = {8, 9, 10, 11, 12, 13, 14
 // Never returns empty.
 std::vector<uint8_t> readerFontPointSizes(const SdCardFontRegistry* registry, const char* sdFamilyName);
 
+// Same list in HALF-POINT units (2 * pt): vector families get every half step
+// from 8 to 22 pt (16..44), bitmap families their whole sizes doubled. This is
+// the unit the size pickers use; see CrossPointSettings::fontHalfPointSize().
+std::vector<uint8_t> readerFontHalfPointSizes(const SdCardFontRegistry* registry, const char* sdFamilyName);
+
+// "12 pt" / "12.5 pt" for a half-point size. "pt" is deliberately not translated.
+void formatHalfPointSize(char* buf, size_t bufSize, uint8_t halfPts);
+
 // Closest entry in `sizes` (ascending, `count` > 0) to `pt`; ties resolve to the
 // smaller size. Takes a raw range rather than a vector because getReaderFontId()
 // runs inside the page render loop and must not allocate.

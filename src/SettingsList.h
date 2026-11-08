@@ -106,16 +106,18 @@ inline SettingInfo buildFontFamilySetting(const SdCardFontRegistry* registry) {
 // toJson/fromJson — the generic loop skips dynamic entries), while the ENUM
 // contract shared with the web UI stays index-based.
 inline SettingInfo buildFontSizeSetting(const SdCardFontRegistry* registry) {
-  // Captured by copy: getSettingsList() returns by value and the lambdas outlive
-  // this call, so they must not reference the registry.
-  const std::vector<uint8_t> sizes = readerFontPointSizes(registry, SETTINGS.sdFontFamilyName);
+  // Captured by copy so the indexes keep matching the option labels built here,
+  // even if the family changes later.
+  const std::vector<uint8_t> sizes = readerFontHalfPointSizes(registry, SETTINGS.sdFontFamilyName);
 
   // "pt" is deliberately not translated — see the matching note in
   // TextSettingsActivity::rebuildSizeList().
   std::vector<std::string> labels;
   labels.reserve(sizes.size());
-  for (const uint8_t pt : sizes) {
-    labels.push_back(std::to_string(pt) + " pt");
+  for (const uint8_t half : sizes) {
+    char label[12];
+    formatHalfPointSize(label, sizeof(label), half);
+    labels.push_back(label);
   }
 
   SettingInfo s;
@@ -127,15 +129,15 @@ inline SettingInfo buildFontSizeSetting(const SdCardFontRegistry* registry) {
   s.inTextSettings = true;  // matches the static font-size entry it replaces
 
   s.valueGetter = [sizes]() -> uint8_t {
-    const uint8_t pt = snapToNearestPointSize(sizes, SETTINGS.fontPointSize);
+    const uint8_t half = snapToNearestPointSize(sizes, SETTINGS.fontHalfPointSize());
     for (int i = 0; i < static_cast<int>(sizes.size()); i++) {
-      if (sizes[i] == pt) return static_cast<uint8_t>(i);
+      if (sizes[i] == half) return static_cast<uint8_t>(i);
     }
     return 0;
   };
 
   s.valueSetter = [sizes](uint8_t v) {
-    if (v < sizes.size()) SETTINGS.fontPointSize = sizes[v];
+    if (v < sizes.size()) SETTINGS.setFontHalfPointSize(sizes[v]);
   };
 
   return s;

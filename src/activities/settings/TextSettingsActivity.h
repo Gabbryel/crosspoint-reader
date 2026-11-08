@@ -88,8 +88,8 @@ class TextSettingsActivity final : public UiTabListActivity {
   };
 
   struct SizeEntry {
-    std::string name;  // the point size, rendered for display ("14 pt")
-    uint8_t pointSize;
+    std::string name;   // the size, rendered for display ("14 pt", "14.5 pt")
+    uint8_t pointSize;  // in HALF-POINT units (2 * pt + half)
   };
 
   const SdCardFontRegistry* registry_;

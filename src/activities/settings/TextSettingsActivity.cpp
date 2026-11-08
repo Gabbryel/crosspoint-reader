@@ -139,12 +139,12 @@ void TextSettingsActivity::rebuildRowItems() {
 // which snaps SETTINGS.fontPointSize into the new family's set — but entry does
 // not, so the highlight is resolved by snapping rather than by exact match.
 void TextSettingsActivity::rebuildSizeList() {
-  const std::vector<uint8_t> points = readerFontPointSizes(registry_, SETTINGS.sdFontFamilyName);
+  const std::vector<uint8_t> points = readerFontHalfPointSizes(registry_, SETTINGS.sdFontFamilyName);
 
   // The stored size can still sit outside this family's set — e.g. the family
   // was deleted while selected, or the card was swapped. Highlight the size the
   // reader actually renders, which getReaderFontId() resolves the same way.
-  const uint8_t selectedPt = snapToNearestPointSize(points, SETTINGS.fontPointSize);
+  const uint8_t selectedPt = snapToNearestPointSize(points, SETTINGS.fontHalfPointSize());
 
   sizes_.clear();
   sizes_.reserve(points.size());
@@ -153,7 +153,7 @@ void TextSettingsActivity::rebuildSizeList() {
     // "pt" is deliberately not translated: it is the typographic unit symbol,
     // written the same way in every language CrossPoint ships.
     char label[12];
-    snprintf(label, sizeof(label), "%u pt", pt);
+    formatHalfPointSize(label, sizeof(label), pt);
     if (pt == selectedPt) currentSizeIndex_ = static_cast<int>(sizes_.size());
     sizes_.push_back({label, pt});
   }
@@ -378,7 +378,7 @@ void TextSettingsActivity::applySize(int listIndex) {
   RenderLock lock;
 
   currentSizeIndex_ = listIndex;
-  SETTINGS.fontPointSize = sizes_[listIndex].pointSize;
+  SETTINGS.setFontHalfPointSize(sizes_[listIndex].pointSize);  // half-point units
   sdFontSystem.ensureLoaded(renderer);
 }
 

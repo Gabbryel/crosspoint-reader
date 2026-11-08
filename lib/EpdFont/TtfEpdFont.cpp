@@ -104,16 +104,24 @@ void TtfEpdFont::resolveFaces() {
 
 bool TtfEpdFont::load(const uint16_t pointSize, const bool twoBit, const size_t glyphCacheBytes,
                       const uint16_t maxGlyphs) {
+  return loadHalfPoints(static_cast<uint16_t>(pointSize * 2), twoBit, glyphCacheBytes, maxGlyphs);
+}
+
+bool TtfEpdFont::loadHalfPoints(const uint16_t halfPoints, const bool twoBit, const size_t glyphCacheBytes,
+                                const uint16_t maxGlyphs) {
   loaded_ = false;
   if (!sources_[Regular].present) return false;
-  pointSize_ = pointSize;
+  // Whole-point view for the integer Font API (metadata only; metrics and
+  // rasterization below use the exact 26.6 size).
+  pointSize_ = static_cast<uint16_t>((halfPoints + 1) / 2);
   // CrossPoint speaks point-size-at-150-DPI (matching the .cpfont converter's
   // FT_Set_Char_Size(size, size, 150, 150)); FreeInkFont speaks pixels. Convert
   // so vector fonts match the on-glyph size and metrics of the bitmap fonts:
   //   ppem = pointSize * 150 / 72, kept in 26.6 so the fractional part survives
   // (glyphs raster and advance at the exact ppem; the per-face sizePx is the
   // rounded form for the integer-pixel Font API).
-  size26_6_ = (static_cast<uint32_t>(pointSize) * FONT_RASTER_DPI * 64u + 36u) / 72u;
+  //   ppem = halfPoints/2 * 150 / 72  ==  halfPoints * 150 / 144  (26.6, rounded)
+  size26_6_ = (static_cast<uint32_t>(halfPoints) * FONT_RASTER_DPI * 64u + 72u) / 144u;
   const uint16_t sizePx = static_cast<uint16_t>((size26_6_ + 32u) >> 6);
   resolveFaces();
   for (int i = 0; i < 4; ++i) {

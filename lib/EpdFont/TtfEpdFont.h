@@ -66,6 +66,10 @@ class TtfEpdFont {
   // Build the family at the given reader point size from the configured sources.
   // Returns false if the regular source is missing or unparseable.
   bool load(uint16_t pointSize, bool twoBit = true, size_t glyphCacheBytes = 32 * 1024, uint16_t maxGlyphs = 768);
+  // Same, with the size in half points (2*pt+half): vector faces raster at the
+  // exact 26.6 ppem, so 11.5 pt is a real size rather than a rounded 12.
+  bool loadHalfPoints(uint16_t halfPoints, bool twoBit = true, size_t glyphCacheBytes = 32 * 1024,
+                      uint16_t maxGlyphs = 768);
 
   EpdFontFamily family() const;
 

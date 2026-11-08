@@ -172,6 +172,10 @@ void TtfEpdFont::initFace(Face& f) {
     freeink::font::FtFont::RenderOptions ro;
     ro.hinting = freeink::font::FtFont::HintingMode::Auto;
     ro.stemDarkening = true;
+    // User weight boost: thirds of the faux-bold strength (ppem/26 in 26.6).
+    if (weightBoost_ != 0) {
+      ro.embolden26_6 = static_cast<int32_t>((static_cast<int64_t>(size26_6_) * weightBoost_) / 78);
+    }
     if (!f.ft.setRenderOptions(ro)) {
       LOG_ERR("TTF", "Auto hinting unavailable (FREEINK_FONT_ENABLE_AUTOHINT not compiled)");
     }

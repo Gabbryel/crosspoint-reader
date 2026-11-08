@@ -73,6 +73,11 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
   // UI callers replace this entry with buildFontSizeSetting(). It only
   // fixes the setting's position in the Reader category.
   emit(SettingInfo::Enum(StrId::STR_FONT_SIZE, nullptr, {}, "fontSize", StrId::STR_CAT_READER).withTextSettings());
+  emit(SettingInfo::Enum(
+           StrId::STR_FONT_WEIGHT, &CrossPointSettings::fontWeight,
+           {StrId::STR_WEIGHT_NORMAL, StrId::STR_WEIGHT_PLUS_1, StrId::STR_WEIGHT_PLUS_2, StrId::STR_WEIGHT_PLUS_3},
+           "fontWeight", StrId::STR_CAT_READER)
+           .withTextSettings());
   // "lineHeight": fromJson() moves older "lineSpacing" saves up one slot for the added 1.0.
   emit(SettingInfo::StaticEnum(StrId::STR_LINE_SPACING, &CrossPointSettings::lineSpacing, LINE_SPACING_IDS,
                                "lineHeight", StrId::STR_CAT_READER)

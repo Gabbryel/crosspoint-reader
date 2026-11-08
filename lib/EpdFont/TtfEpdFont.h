@@ -71,6 +71,13 @@ class TtfEpdFont {
   bool loadHalfPoints(uint16_t halfPoints, bool twoBit = true, size_t glyphCacheBytes = 32 * 1024,
                       uint16_t maxGlyphs = 768);
 
+  // Extra stroke weight (0..3) applied to every face as an outline embolden
+  // proportional to the size: level 3 equals FreeInkFont's own faux-bold
+  // strength (ppem/26), so Regular+3 reads like a true bold and Bold+3 heavier
+  // still. Takes effect on the next load(); glyph caches are flushed there.
+  void setWeightBoost(uint8_t level) { weightBoost_ = level > 3 ? 3 : level; }
+  uint8_t weightBoost() const { return weightBoost_; }
+
   EpdFontFamily family() const;
 
   // Per-scope reset (mirrors SdCardFont::clearCache): drop every face's cached
@@ -155,6 +162,7 @@ class TtfEpdFont {
   Source sources_[4];      // indexed by Style role
   Face faces_[4];          // 0=regular 1=bold 2=italic 3=bold-italic
   uint32_t size26_6_ = 0;  // exact 26.6 ppem (pt @150DPI), no whole-pixel rounding
+  uint8_t weightBoost_ = 0;  // see setWeightBoost()
   uint16_t pointSize_ = 0;
   bool loaded_ = false;
   // Set while a glyph fault runs MemoryManager::ensureFree(): the eviction

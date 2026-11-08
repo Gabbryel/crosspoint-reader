@@ -323,6 +323,11 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // are selectable; SdCardFontSystem::ensureLoaded() snaps this to the nearest
   // available size (and persists the snap) whenever the family changes.
   uint8_t fontPointSize = DEFAULT_FONT_POINT_SIZE;
+  // Extra stroke weight for the reader text, 0 (as designed) .. 3. Vector
+  // families embolden the outlines in FreeType (scaled with the size); bitmap
+  // families (built-in, .cpfont) get a 1 px ink smear per level instead.
+  static constexpr uint8_t FONT_WEIGHT_MAX = 3;
+  uint8_t fontWeight = 0;
   // Adds half a point to fontPointSize for vector (.ttf/.otf) families, which
   // raster at any ppem. Always 0 for built-in and .cpfont families (bitmap sizes).
   uint8_t fontHalfPoint = 0;

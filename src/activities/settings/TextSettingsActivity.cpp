@@ -26,8 +26,11 @@ namespace {
 constexpr StrId TAB_NAME_IDS[] = {StrId::STR_FONT, StrId::STR_SIZE, StrId::STR_LAYOUT, StrId::STR_STYLE};
 
 constexpr StrId LAYOUT_ROW_NAME_IDS[] = {
-    StrId::STR_LINE_SPACING,          StrId::STR_WORD_SPACING, StrId::STR_CHARACTER_SPACING, StrId::STR_EXTRA_SPACING,
-    StrId::STR_PARAGRAPH_INDENTATION, StrId::STR_ALIGNMENT,    StrId::STR_SCREEN_MARGIN};
+    StrId::STR_FONT_WEIGHT,   StrId::STR_LINE_SPACING,          StrId::STR_WORD_SPACING, StrId::STR_CHARACTER_SPACING,
+    StrId::STR_EXTRA_SPACING, StrId::STR_PARAGRAPH_INDENTATION, StrId::STR_ALIGNMENT,    StrId::STR_SCREEN_MARGIN};
+constexpr StrId FONT_WEIGHT_IDS[] = {StrId::STR_WEIGHT_NORMAL, StrId::STR_WEIGHT_PLUS_1, StrId::STR_WEIGHT_PLUS_2,
+                                     StrId::STR_WEIGHT_PLUS_3};
+static_assert(std::size(FONT_WEIGHT_IDS) == CrossPointSettings::FONT_WEIGHT_MAX + 1, "weight labels");
 constexpr StrId STYLE_ROW_NAME_IDS[] = {StrId::STR_FOCUS_READING, StrId::STR_HYPHENATION_NO_PREVIEW,
                                         StrId::STR_EMBEDDED_STYLE_NO_PREVIEW, StrId::STR_TEXT_AA_NO_PREVIEW};
 
@@ -401,6 +404,18 @@ void TextSettingsActivity::confirmLayoutRow(int row) {
       requestUpdate();
       break;
     }
+    case LayoutRow::FontWeight:
+      optionPopup_.show(StrId::STR_FONT_WEIGHT, FONT_WEIGHT_IDS, static_cast<int>(std::size(FONT_WEIGHT_IDS)),
+                        SETTINGS.fontWeight % std::size(FONT_WEIGHT_IDS), [this](int idx) {
+                          SETTINGS.fontWeight = static_cast<uint8_t>(idx);
+                          SETTINGS.saveToFile();
+                          // Same RenderLock rationale as applySize(): a TTF family
+                          // reloads its faces at the new weight.
+                          RenderLock lock;
+                          sdFontSystem.ensureLoaded(renderer);
+                        });
+      requestUpdate();
+      break;
     case LayoutRow::LineSpacing:
       optionPopup_.show(StrId::STR_LINE_SPACING, LINE_SPACING_IDS, static_cast<int>(std::size(LINE_SPACING_IDS)),
                         SETTINGS.lineSpacing, [](int idx) {
@@ -456,6 +471,8 @@ void TextSettingsActivity::confirmLayoutRow(int row) {
 
 std::string TextSettingsActivity::layoutValueText(int row) const {
   switch (static_cast<LayoutRow>(row)) {
+    case LayoutRow::FontWeight:
+      return I18N.get(FONT_WEIGHT_IDS[SETTINGS.fontWeight % std::size(FONT_WEIGHT_IDS)]);
     case LayoutRow::LineSpacing: {
       const uint8_t v = SETTINGS.lineSpacing;
       return I18N.get(LINE_SPACING_IDS[v < std::size(LINE_SPACING_IDS) ? v : CrossPointSettings::LINE_SPACING_120]);

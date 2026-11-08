@@ -94,6 +94,8 @@ class GfxRenderer {
   mutable int _stripY0 = 0;
   mutable int _stripRows = 0;
   mutable bool _stripActive = false;
+  int emboldenFontId_ = 0;
+  uint8_t emboldenPx_ = 0;
   mutable int clipLeft_ = 0;
   mutable int clipTop_ = 0;
   mutable int clipRight_ = 32767;
@@ -303,6 +305,15 @@ class GfxRenderer {
     clipBottom_ = y + height;
   }
   void drawPixel(int x, int y, bool state = true) const;
+  // Bitmap faux bold: glyphs of `fontId` are blitted again shifted 1..px pixels
+  // along the text direction (advances unchanged). Used for the reader font
+  // when the family is pre-rasterized and cannot be emboldened in FreeType.
+  // fontId 0 or px 0 disables it.
+  void setFontEmbolden(const int fontId, const uint8_t px) {
+    emboldenFontId_ = fontId;
+    emboldenPx_ = px;
+  }
+  uint8_t fontEmboldenPx(const int fontId) const { return fontId != 0 && fontId == emboldenFontId_ ? emboldenPx_ : 0; }
   // Draw glyph ink with clipping and orientation resolved once per glyph.
   void drawGlyphBitmap(const uint8_t* bitmap, int width, int height, const glyphBitmap::Frame& frame, bool twoBit,
                        RenderMode mode, bool state) const;

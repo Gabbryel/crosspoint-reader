@@ -37,6 +37,9 @@ class SdCardFontSystem {
   /// Call before entering the reader or after settings change.
   /// Also re-discovers if the registry has been marked dirty (e.g. by web upload).
   void ensureLoaded(GfxRenderer& renderer);
+  // Bitmap faux bold for the active reader font (see GfxRenderer::setFontEmbolden);
+  // called from ensureLoaded() and when the font/weight settings change.
+  void applyBitmapWeight(GfxRenderer& renderer) const;
 
   /// Resolve an SD card font ID from family name + reader point size.
   /// Returns 0 if not found. Used by CrossPointSettings::getReaderFontId().

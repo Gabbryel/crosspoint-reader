@@ -128,7 +128,29 @@ void SdCardFontSystem::begin(GfxRenderer& renderer) {
   LOG_DBG("SDFS", "SD font system ready (%d families discovered)", registry_.getFamilyCount());
 }
 
+void SdCardFontSystem::applyBitmapWeight(GfxRenderer& renderer) const {
+  // Vector families embolden their outlines in FreeType (TtfEpdFont::setWeightBoost);
+  // only pre-rasterized families (built-in, .cpfont) need the renderer's ink smear.
+  bool vectorActive = false;
+#if CROSSPOINT_VECTOR_FONTS
+  vectorActive = ttf_ && SETTINGS.sdFontFamilyName[0] != '\0' && ttfFamily_ == SETTINGS.sdFontFamilyName;
+#endif
+  const uint8_t level = SETTINGS.fontWeight > CrossPointSettings::FONT_WEIGHT_MAX ? CrossPointSettings::FONT_WEIGHT_MAX
+                                                                                  : SETTINGS.fontWeight;
+  if (vectorActive || level == 0) {
+    renderer.setFontEmbolden(0, 0);
+  } else {
+    renderer.setFontEmbolden(SETTINGS.getReaderFontId(), level);
+  }
+}
+
 void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer) {
+  struct WeightGuard {
+    const SdCardFontSystem& self;
+    GfxRenderer& renderer;
+    ~WeightGuard() { self.applyBitmapWeight(renderer); }
+  } weightGuard{*this, renderer};
+
   // If the web server (or another task) installed/deleted fonts, re-discover.
   // Track whether we just re-discovered so we can force a reload below even
   // when the wanted family/size still maps to the same point size — the file
@@ -631,8 +653,14 @@ void SdCardFontSystem::loadTtfFamily(const SdCardFontFamilyInfo& family, GfxRend
   // itself all key on 2*pt+half so 11 pt and 11.5 pt are distinct faces.
   const uint8_t size = SETTINGS.fontHalfPointSize();
 
-  // Already loaded, same family + size, and disk unchanged → nothing to do.
-  if (!registryWasDirty && ttf_ && ttfFamily_ == family.name && ttfPointSize_ == size) return;
+  const uint8_t weight = SETTINGS.fontWeight > CrossPointSettings::FONT_WEIGHT_MAX ? CrossPointSettings::FONT_WEIGHT_MAX
+                                                                                   : SETTINGS.fontWeight;
+
+  // Already loaded, same family + size + weight, and disk unchanged → nothing to do.
+  if (!registryWasDirty && ttf_ && ttfFamily_ == family.name && ttfPointSize_ == size &&
+      ttf_->weightBoost() == weight) {
+    return;
+  }
 
   // Reader-face glyph-cache budget (used by both the resize fast path and the
   // full load below): the default 32 KB holds ~90 CJK glyphs, but a CJK page
@@ -654,6 +682,7 @@ void SdCardFontSystem::loadTtfFamily(const SdCardFontFamilyInfo& family, GfxRend
     clearTtfVariants(renderer);  // their ids derive from the old reader size
     renderer.unregisterTtfFont(ttfFontId_);
     renderer.removeFont(ttfFontId_);
+    ttf_->setWeightBoost(weight);
     if (ttf_->loadHalfPoints(size, /*twoBit=*/true, cacheBytes, maxGlyphs)) {
       ttf_->build(" ");
       ttfFontId_ = computeTtfFontId(family.name.c_str(), size);
@@ -704,6 +733,7 @@ void SdCardFontSystem::loadTtfFamily(const SdCardFontFamilyInfo& family, GfxRend
     return;
   }
   addTtfSources(*ttf_);
+  ttf_->setWeightBoost(weight);
   const bool ok = ttf_->loadHalfPoints(size, /*twoBit=*/true, cacheBytes, maxGlyphs);
   if (!ok) {
     // init failure is ambiguous (corrupt font vs. transient OOM inside

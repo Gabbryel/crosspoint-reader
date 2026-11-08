@@ -10,6 +10,7 @@
 #include <optional>
 #include <vector>
 
+#include "BookPageIndex.h"
 #include "BookmarkEntry.h"
 #include "ChapterPosition.h"
 #include "ClipSelectionActivity.h"
@@ -145,6 +146,37 @@ class EpubReaderActivity final : public ReaderActivity {
   // A background build failed in this spine. The error would likely recur, so from then on the
   // spine is built only as far as the reader goes; pages from earlier build steps stay readable.
   int backgroundBuildFailedSpine = -1;
+  // Whole-book page numbers (StatusBarSpec::pagesAreBookWide). pageIndex holds every chapter's
+  // page count at the active layout; indexSection lays out one chapter the reader is not on, a
+  // few pages per idle loop frame, to fill the gaps. Only one parser runs at a time: the index
+  // build steps only while the current chapter is not building, and is put away (suspended to a
+  // partial section file) before the current chapter starts or extends a build.
+  BookPageIndex pageIndex;
+  bool pageIndexActive = false;      // pageIndex matches the current layout signature
+  std::vector<uint32_t> spineSizes;  // per-spine content bytes, for estimating unknown chapters
+  std::unique_ptr<Section> indexSection;
+  int indexSpine = -1;
+  int indexCursor = 0;  // where the search for the next unknown chapter starts
+  // An idle reader starts the next chapter's index build only after this long without a new
+  // page, so the occasional blocking step (HTML inflate on a chapter's first build) lands
+  // while the reader is reading, not mid page-turn.
+  static constexpr unsigned long PAGE_INDEX_IDLE_MS = 1500;
+  // Inflating a chapter's HTML takes the decompressor state and window off the heap.
+  static constexpr size_t PAGE_INDEX_INFLATE_MIN_MAX_ALLOC = 48 * 1024;
+  // Render task, from renderBook: (re)load the table when the layout signature changed.
+  void syncPageIndex(const ReaderRenderSpec& spec);
+  // Record the current chapter's page count once it is exact.
+  void notePageCount();
+  // Loop task, under the render lock, in a frame whose input did nothing.
+  void pageIndexTick();
+  // Put the background index build away (its parser and CSS) before another build starts.
+  void stopPageIndexBuild();
+  // Whole-book page numbers for the page on screen (see BookPageIndex::locate).
+  BookPageIndex::Position bookPages() const;
+  // Every child screen this reader opens starts here: the background index build lets go of its
+  // parser first, so the child gets the heap it would have had without the page index.
+  void startChildActivity(std::unique_ptr<Activity>&& activity, ActivityResultHandler resultHandler);
+
   // Bluetooth page turner: every chapter build stops the radio until the chapter is built and its
   // page is shown. False: the radio still holds or is taking the heap, and the build must not run.
   std::atomic<bool> radioReleasedForBuild{false};

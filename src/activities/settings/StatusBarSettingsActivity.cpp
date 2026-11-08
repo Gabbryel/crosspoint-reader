@@ -27,6 +27,7 @@ enum MenuItem {
   ITEM_BATTERY,
   ITEM_XTC_STATUS_BAR,
   ITEM_TOP_STATUS_BAR,
+  ITEM_PAGE_NUMBERS,
   ITEM_CLOCK,  // RTC boards only
   ITEM_COUNT
 };
@@ -45,6 +46,7 @@ const StrId menuNames[FULL_MENU_ITEMS] = {
     StrId::STR_BATTERY,
     StrId::STR_XTC_STATUS_BAR,
     StrId::STR_TOP_STATUS_BAR,
+    StrId::STR_PAGE_NUMBERS,
     StrId::STR_CLOCK,
 };
 
@@ -64,6 +66,8 @@ const StrId xtcStatusBarNames[XTC_STATUS_BAR_ITEMS] = {StrId::STR_HIDE, StrId::S
 constexpr int TOP_STATUS_BAR_ITEMS = CrossPointSettings::STATUS_BAR_TOP_MODE_COUNT;
 const StrId topStatusBarNames[TOP_STATUS_BAR_ITEMS] = {
     StrId::STR_HIDE, StrId::STR_CLOCK_AND_DATE, StrId::STR_PAGES_LEFT_IN_BOOK, StrId::STR_CLOCK_DATE_AND_PAGES_LEFT};
+constexpr int PAGE_SCOPE_ITEMS = CrossPointSettings::STATUS_BAR_PAGE_SCOPE_COUNT;
+const StrId pageScopeNames[PAGE_SCOPE_ITEMS] = {StrId::STR_CHAPTER, StrId::STR_BOOK};
 
 constexpr int STATUS_BAR_CLOCK_ITEMS = CrossPointSettings::STATUS_BAR_CLOCK_MODE_COUNT;
 const StrId statusBarClockNames[STATUS_BAR_CLOCK_ITEMS] = {StrId::STR_HIDE, StrId::STR_DIR_RIGHT, StrId::STR_DIR_LEFT};
@@ -98,6 +102,10 @@ void StatusBarSettingsActivity::onEnter() {
 
   if (SETTINGS.statusBarTop >= TOP_STATUS_BAR_ITEMS) {
     SETTINGS.statusBarTop = CrossPointSettings::STATUS_BAR_TOP_MODE::STATUS_BAR_TOP_HIDE;
+  }
+
+  if (SETTINGS.statusBarPageScope >= PAGE_SCOPE_ITEMS) {
+    SETTINGS.statusBarPageScope = CrossPointSettings::STATUS_BAR_PAGE_SCOPE::PAGE_SCOPE_CHAPTER;
   }
 
   if (SETTINGS.statusBarClock >= STATUS_BAR_CLOCK_ITEMS) {
@@ -171,6 +179,13 @@ void StatusBarSettingsActivity::handleSelection() {
                          SETTINGS.saveToFile();
                        });
       return;
+    case ITEM_PAGE_NUMBERS:
+      optionPopup.show(StrId::STR_PAGE_NUMBERS, pageScopeNames, PAGE_SCOPE_ITEMS, SETTINGS.statusBarPageScope,
+                       [this](int idx) {
+                         SETTINGS.statusBarPageScope = idx;
+                         SETTINGS.saveToFile();
+                       });
+      return;
     case ITEM_CLOCK:
       SETTINGS.statusBarClock = (SETTINGS.statusBarClock + 1) % STATUS_BAR_CLOCK_ITEMS;
       break;
@@ -192,6 +207,8 @@ std::string StatusBarSettingsActivity::rowValueText(const int index) {
       return I18N.get(xtcStatusBarNames[SETTINGS.xtcStatusBarMode]);
     case ITEM_TOP_STATUS_BAR:
       return I18N.get(topStatusBarNames[SETTINGS.statusBarTop]);
+    case ITEM_PAGE_NUMBERS:
+      return I18N.get(pageScopeNames[SETTINGS.statusBarPageScope]);
     case ITEM_CLOCK:
       return I18N.get(statusBarClockNames[SETTINGS.statusBarClock]);
     default:

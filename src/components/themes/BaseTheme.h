@@ -293,7 +293,7 @@ class BaseTheme {
   static void drawStatusBar(GfxRenderer& renderer, const float bookProgress, const int currentPage, const int pageCount,
                             std::string title, const int paddingBottom = 0, const int textYOffset = 0,
                             const bool fillMargin = true, const bool isPageBookmarked = false,
-                            const bool pageCountEstimated = false);
+                            const bool pageCountEstimated = false, const float chapterProgress = -1.0f);
   // Top status lane for the EPUB reader: clock + date on the left (RTC boards),
   // estimated pages left in the book on the right. pagesLeft < 0 hides the
   // right cluster (no estimate available yet). Draws nothing when the lane is off.

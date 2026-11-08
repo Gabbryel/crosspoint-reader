@@ -55,6 +55,11 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     XTC_STATUS_BAR_TOP = 2,
     XTC_STATUS_BAR_MODE_COUNT
   };
+  // What the status bar's "page X / Y" counts: the current chapter (default) or the
+  // whole book. Book-wide numbers come from a per-book table of chapter page counts
+  // that the reader fills in the background (BookPageIndex); until every chapter is
+  // laid out the numbers carry the same ~ marker as a chapter that is still building.
+  enum STATUS_BAR_PAGE_SCOPE { PAGE_SCOPE_CHAPTER = 0, PAGE_SCOPE_BOOK = 1, STATUS_BAR_PAGE_SCOPE_COUNT };
 
   enum STATUS_BAR_CLOCK_MODE {
     STATUS_BAR_CLOCK_HIDE = 0,
@@ -281,6 +286,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Top status lane in the EPUB reader (STATUS_BAR_TOP_MODE). Off by default so
   // a patched build behaves like stock until the user turns it on.
   uint8_t statusBarTop = STATUS_BAR_TOP_HIDE;
+  // Scope of the page counter in the EPUB status bar (STATUS_BAR_PAGE_SCOPE).
+  uint8_t statusBarPageScope = PAGE_SCOPE_CHAPTER;
   // Clock display in status bar (any board whose RTC probe succeeds)
   uint8_t statusBarClock = STATUS_BAR_CLOCK_HIDE;
   // LEGACY, kept for migration only: quarter-hour UTC offset biased by 48
@@ -508,7 +515,9 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     bool topLaneVisible(bool clockAvailable) const {
       return topShowsPagesLeft() || (topShowsClock() && clockAvailable);
     }
+    uint8_t pageScope = PAGE_SCOPE_CHAPTER;   // STATUS_BAR_PAGE_SCOPE
 
+    bool pagesAreBookWide() const { return pageScope == PAGE_SCOPE_BOOK; }
     bool showsProgressBar() const { return progressBarMode != HIDE_PROGRESS; }
     bool showsTitle() const { return titleMode != HIDE_TITLE; }
     bool showsClock() const { return clockMode != STATUS_BAR_CLOCK_HIDE; }

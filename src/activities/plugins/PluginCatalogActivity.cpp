@@ -1395,6 +1395,17 @@ void PluginCatalogActivity::onBackButton() {
   }
 }
 
+std::string PluginCatalogActivity::pickerManifestForRow(const int index) const {
+  if (state != State::PLUGIN_PICKER || index < 0 || index >= rowCount()) return {};
+  const int pluginStart = showOpds ? 1 : 0;
+  if (showOpds && index == 0) return {};
+  const int syntheticHubRows = showPluginHubInstallRow ? 1 : 0;
+  if (showPluginHubInstallRow && index == pluginStart) return {};
+  const int pluginIndex = index - pluginStart - syntheticHubRows;
+  if (pluginIndex < 0 || pluginIndex >= static_cast<int>(installedPlugins.size())) return {};
+  return installedPlugins[pluginIndex].manifestPath;
+}
+
 void PluginCatalogActivity::activateIndex(const int index) {
   if (state == State::PLUGIN_PICKER) {
     if (index < 0 || index >= rowCount()) return;

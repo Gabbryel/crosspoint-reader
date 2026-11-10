@@ -34,7 +34,7 @@ std::vector<PluginRef> discoverPlugins();
 
 // Manifest-driven picker, catalog, download, and sign-in screens.
 // See docs/sd-plugins.md for the device.json schema.
-class PluginCatalogActivity final : public CatalogActivity {
+class PluginCatalogActivity : public CatalogActivity {
  public:
   // showOpds adds the OPDS row; rootMode returns Home instead of popping to Settings.
   // Out-of-line construction/destruction needs the complete SecureHttpClient type.
@@ -44,6 +44,12 @@ class PluginCatalogActivity final : public CatalogActivity {
 
   void onEnter() override;
   void onExit() override;
+
+ protected:
+  // Lets a generic host claim a supported local plugin manifest (the native
+  // statistics dashboard) while every other picker row keeps stock behavior.
+  std::string pickerManifestForRow(int index) const;
+  void activateStandardPluginRow(int index) { PluginCatalogActivity::activateIndex(index); }
 
  private:
   struct Manifest {

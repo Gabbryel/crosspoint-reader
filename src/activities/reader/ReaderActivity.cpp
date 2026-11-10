@@ -19,6 +19,7 @@
 #include "SdCardFontSystem.h"
 #include "XtcReaderActivity.h"
 #include "util/PluginEvents.h"
+#include "util/ReadingStatsStore.h"
 
 ReaderActivity::ReaderActivity(const char* name, GfxRenderer& renderer, MappedInputManager& mappedInput,
                                std::string bookPath, const bool allowFastInitialRefresh)
@@ -89,7 +90,13 @@ void ReaderActivity::rememberBookOnceRendered() {
   bookRemembered = true;
   APP_STATE.openEpubPath = bookPath;
   APP_STATE.saveToFile();
-  RECENT_BOOKS.addBook(bookPath, getBookTitle(), getBookAuthor(), getBookThumbBmpPath());
+  const std::string title = getBookTitle();
+  const std::string author = getBookAuthor();
+  RECENT_BOOKS.addBook(bookPath, title, author, getBookThumbBmpPath());
+  // Native reading statistics: register the book identity once it really opened.
+  // Seconds and page turns are only added by a qualifying session on exit/sleep.
+  if (!readingstats::rememberOpenedBook(bookPath.c_str(), title.c_str(), author.c_str()))
+    LOG_ERR("RST", "Could not index opened book: %s", bookPath.c_str());
   const pluginevents::Var openVars[] = {{"book", bookPath.c_str()}};
   pluginevents::emit(pluginevents::Event::ReaderOpen, openVars, 1);
 }
@@ -129,6 +136,13 @@ void ReaderActivity::onExit() {
 void ReaderActivity::prepareForSleep() { flushReaderSession(); }
 
 void ReaderActivity::flushReaderSession() {
+  // Native statistics are local and independent of plugin subscriptions.
+  if (readerSession.isTrackWorthy()) {
+    const std::string title = getBookTitle();
+    const std::string author = getBookAuthor();
+    readingstats::record(bookPath.c_str(), readerSession.trackedSeconds(), readerSession.qualifiedTurns(),
+                         readerSession.startTime(), title.c_str(), author.c_str());
+  }
   if (!readerSession.isEmitWorthy() || !pluginevents::anySubscriber(pluginevents::Event::ReaderSession)) {
     readerSession.reset();
     return;

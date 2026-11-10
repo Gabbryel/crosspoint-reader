@@ -417,7 +417,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t libraryUseMetadata = 1;
   // Show each book's cover beside its title in the Library list instead of the
   // file-type icon (0 = icons, 1 = covers). Covers make rows taller.
-  uint8_t libraryShowCovers = 0;
+  uint8_t libraryShowCovers = 1;
   // Remove a book from the Recent Books list when its End-of-Book screen is reached (0 = off, 1 = on)
   uint8_t removeReadBooksFromRecents = 0;
   // Move epub to /Read/ folder on SD card when finished (0 = disabled, 1 = enabled)

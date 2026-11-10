@@ -517,3 +517,7 @@ int MappedInputManager::getPressedFrontButton() const {
   }
   return -1;
 }
+
+bool MappedInputManager::wasAnyPressed() const { return gpio.wasAnyPressed(); }
+
+bool MappedInputManager::wasAnyReleased() const { return gpio.wasAnyReleased(); }

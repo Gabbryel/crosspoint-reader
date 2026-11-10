@@ -59,6 +59,9 @@ class MappedInputManager {
   bool wasLongPressed(Button button, unsigned long thresholdMs) const;
   bool consumeSuppressedRelease() const;
   bool isPressed(Button button) const;
+  // Any physical button pressed / released this frame (removed upstream in #3805; the Library cover pass uses them).
+  bool wasAnyPressed() const;
+  bool wasAnyReleased() const;
   bool hasTouch() const;
   bool wasScreenTapped(int& x, int& y) const;
   // Immediate press edge for drag handles, without the row-selection dwell.

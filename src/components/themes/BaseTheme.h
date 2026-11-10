@@ -297,7 +297,14 @@ class BaseTheme {
   // Top status lane for the EPUB reader: clock + date on the left (RTC boards),
   // estimated pages left in the book on the right. pagesLeft < 0 hides the
   // right cluster (no estimate available yet). Draws nothing when the lane is off.
-  static void drawTopStatusBar(const GfxRenderer& renderer, int pagesLeft);
+  struct TopLane {
+    int pagesLeft = -1;  // < 0: unknown, right cluster hidden
+    bool pagesLeftEstimated = true;
+    int bookPage = -1;  // whole-book "Page X / Y"; < 0: unknown
+    int bookTotal = -1;
+    bool bookEstimated = true;
+  };
+  static void drawTopStatusBar(const GfxRenderer& renderer, const TopLane& lane);
   static void drawHelpText(const GfxRenderer& renderer, Rect rect, const char* label);
   virtual void drawTextField(const GfxRenderer& renderer, Rect rect, const int textWidth, bool cursorMode = false,
                              int contentStartX = 0, int contentWidth = 0) const;

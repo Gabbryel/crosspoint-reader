@@ -76,6 +76,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     STATUS_BAR_TOP_CLOCK_DATE = 1,
     STATUS_BAR_TOP_PAGES_LEFT = 2,
     STATUS_BAR_TOP_CLOCK_DATE_PAGES_LEFT = 3,
+    STATUS_BAR_TOP_PAGE_IN_BOOK = 4,
+    STATUS_BAR_TOP_CLOCK_DATE_PAGE_IN_BOOK = 5,
     STATUS_BAR_TOP_MODE_COUNT
   };
 
@@ -507,17 +509,24 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     // Top lane. The clock half needs RTC hardware; the pages-left half does not,
     // so the lane stays visible on a clock-less board when pages are enabled.
     bool topShowsClock() const {
-      return topMode == STATUS_BAR_TOP_CLOCK_DATE || topMode == STATUS_BAR_TOP_CLOCK_DATE_PAGES_LEFT;
+      return topMode == STATUS_BAR_TOP_CLOCK_DATE || topMode == STATUS_BAR_TOP_CLOCK_DATE_PAGES_LEFT ||
+             topMode == STATUS_BAR_TOP_CLOCK_DATE_PAGE_IN_BOOK;
     }
     bool topShowsPagesLeft() const {
       return topMode == STATUS_BAR_TOP_PAGES_LEFT || topMode == STATUS_BAR_TOP_CLOCK_DATE_PAGES_LEFT;
     }
+    // "Page X / Y" of the whole book in the top lane (needs the whole-book page index).
+    bool topShowsBookPage() const {
+      return topMode == STATUS_BAR_TOP_PAGE_IN_BOOK || topMode == STATUS_BAR_TOP_CLOCK_DATE_PAGE_IN_BOOK;
+    }
     bool topLaneVisible(bool clockAvailable) const {
-      return topShowsPagesLeft() || (topShowsClock() && clockAvailable);
+      return topShowsPagesLeft() || topShowsBookPage() || (topShowsClock() && clockAvailable);
     }
     uint8_t pageScope = PAGE_SCOPE_CHAPTER;   // STATUS_BAR_PAGE_SCOPE
 
     bool pagesAreBookWide() const { return pageScope == PAGE_SCOPE_BOOK; }
+    // Anything shown from the whole-book page count keeps the background counter running.
+    bool needsBookPageIndex() const { return pagesAreBookWide() || topShowsBookPage() || topShowsPagesLeft(); }
     bool showsProgressBar() const { return progressBarMode != HIDE_PROGRESS; }
     bool showsTitle() const { return titleMode != HIDE_TITLE; }
     bool showsClock() const { return clockMode != STATUS_BAR_CLOCK_HIDE; }

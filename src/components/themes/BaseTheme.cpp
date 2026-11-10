@@ -964,7 +964,7 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const float bookProgress, c
   }
 }
 
-void BaseTheme::drawTopStatusBar(const GfxRenderer& renderer, const int pagesLeft) {
+void BaseTheme::drawTopStatusBar(const GfxRenderer& renderer, const TopLane& lane) {
   const auto sb = SETTINGS.statusBarSpec();
   const bool clockAvailable = halClock.isAvailable();
   if (!sb.topLaneVisible(clockAvailable)) return;
@@ -998,10 +998,16 @@ void BaseTheme::drawTopStatusBar(const GfxRenderer& renderer, const int pagesLef
     }
   }
 
-  // Right cluster: estimated pages left in the whole book.
-  if (sb.topShowsPagesLeft() && pagesLeft >= 0) {
-    char rightBuf[40];
-    snprintf(rightBuf, sizeof(rightBuf), tr(STR_PAGES_LEFT_FMT), pagesLeft);
+  // Right cluster: pages left in the book, or "Page X / Y" of the whole book. "~" marks an estimate.
+  char rightBuf[48] = {};
+  if (sb.topShowsBookPage() && lane.bookPage > 0 && lane.bookTotal > 0) {
+    snprintf(rightBuf, sizeof(rightBuf), "%s%s %d / %d", lane.bookEstimated ? "~" : "", tr(STR_PAGE_WORD), lane.bookPage,
+             lane.bookTotal);
+  } else if (sb.topShowsPagesLeft() && lane.pagesLeft >= 0) {
+    snprintf(rightBuf, sizeof(rightBuf), "%s%d %s", lane.pagesLeftEstimated ? "~" : "", lane.pagesLeft,
+             tr(STR_PAGES_LEFT_WORDS));
+  }
+  if (rightBuf[0] != '\0') {
     const int w = renderer.getTextWidth(SMALL_FONT_ID, rightBuf);
     renderer.drawText(SMALL_FONT_ID, rightX - w, textY, rightBuf);
   }

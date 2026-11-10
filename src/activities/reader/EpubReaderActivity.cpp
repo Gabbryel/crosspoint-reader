@@ -2494,7 +2494,7 @@ void EpubReaderActivity::stopPageIndexBuild() {
 
 void EpubReaderActivity::syncPageIndex(const ReaderRenderSpec& spec) {
   if (!epub) return;
-  if (!SETTINGS.statusBarSpec().pagesAreBookWide()) {
+  if (!SETTINGS.statusBarSpec().needsBookPageIndex()) {
     if (pageIndexActive) {
       stopPageIndexBuild();
       pageIndex.save(epub->getCachePath());
@@ -2629,7 +2629,22 @@ void EpubReaderActivity::renderStatusBar() const {
     }
   }
 
-  GUI.drawTopStatusBar(renderer, estimatedPagesLeftInBook());
+  // Top lane: exact numbers from the whole-book index once every chapter is counted ("~" until then);
+  // the byte extrapolation only while the index has nothing to say yet.
+  {
+    BaseTheme::TopLane lane;
+    const BookPageIndex::Position book = sb.needsBookPageIndex() ? bookPages() : BookPageIndex::Position{};
+    if (book.total > 0 && book.current > 0) {
+      lane.bookPage = book.current;
+      lane.bookTotal = book.total;
+      lane.bookEstimated = book.estimated;
+      lane.pagesLeft = std::max(0, book.total - book.current);
+      lane.pagesLeftEstimated = book.estimated;
+    } else {
+      lane.pagesLeft = estimatedPagesLeftInBook();
+    }
+    GUI.drawTopStatusBar(renderer, lane);
+  }
 
   std::string title;
   int textYOffset = 0;

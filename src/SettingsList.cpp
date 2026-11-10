@@ -349,7 +349,8 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
                          StrId::STR_CUSTOMISE_STATUS_BAR));
   emit(SettingInfo::Enum(
       StrId::STR_TOP_STATUS_BAR, &CrossPointSettings::statusBarTop,
-      {StrId::STR_HIDE, StrId::STR_CLOCK_AND_DATE, StrId::STR_PAGES_LEFT_IN_BOOK, StrId::STR_CLOCK_DATE_AND_PAGES_LEFT},
+      {StrId::STR_HIDE, StrId::STR_CLOCK_AND_DATE, StrId::STR_PAGES_LEFT_IN_BOOK, StrId::STR_CLOCK_DATE_AND_PAGES_LEFT,
+     StrId::STR_PAGE_IN_BOOK, StrId::STR_CLOCK_DATE_AND_PAGE_IN_BOOK},
       "statusBarTop", StrId::STR_CUSTOMISE_STATUS_BAR));
   emit(SettingInfo::Enum(StrId::STR_PAGE_NUMBERS, &CrossPointSettings::statusBarPageScope,
                          {StrId::STR_CHAPTER, StrId::STR_BOOK}, "statusBarPageScope", StrId::STR_CUSTOMISE_STATUS_BAR));

@@ -233,3 +233,5 @@ TEST(HyphenationEval, Italian) { runLanguageEval("italian", "it", "italian_hyphe
 TEST(HyphenationEval, Polish) { runLanguageEval("polish", "pl", "polish_hyphenation_tests.txt", 98.92); }
 TEST(HyphenationEval, Swedish) { runLanguageEval("swedish", "sv", "swedish_hyphenation_tests.txt", 94.01); }
 TEST(HyphenationEval, Portuguese) { runLanguageEval("portuguese", "pt", "portuguese_hyphenation_tests.txt", 98.21); }
+// Expected forms come from a reference Liang run over the same patterns, so anything below 100% is a trie bug.
+TEST(HyphenationEval, Romanian) { runLanguageEval("romanian", "ro", "romanian_hyphenation_tests.txt", 100.0); }

@@ -12,6 +12,7 @@
 #include "generated/hyph-it.trie.h"
 #include "generated/hyph-pl.trie.h"
 #include "generated/hyph-pt.trie.h"
+#include "generated/hyph-ro.trie.h"
 #include "generated/hyph-ru.trie.h"
 #include "generated/hyph-sv.trie.h"
 #include "generated/hyph-uk.trie.h"
@@ -30,8 +31,11 @@ LanguageHyphenator ukrainianHyphenator(uk_patterns, isCyrillicLetter, toLowerCyr
 LanguageHyphenator polishHyphenator(pl_patterns, isLatinLetter, toLowerLatin);
 LanguageHyphenator finnishHyphenator(fi_patterns, isLatinLetter, toLowerLatin);
 LanguageHyphenator portugueseHyphenator(pt_patterns, isLatinLetter, toLowerLatin);
+// Romanian: hyph-ro.tex (hyph-utf8, Adrian Rezus 1995-96; no licence statement, so personal builds only),
+// plus cedilla ş/ţ aliases of every comma-below pattern. hyphenmins 2/2.
+LanguageHyphenator romanianHyphenator(ro_patterns, isLatinLetter, toLowerLatin);
 
-using EntryArray = std::array<LanguageEntry, 11>;
+using EntryArray = std::array<LanguageEntry, 12>;
 
 const EntryArray& entries() {
   static const EntryArray kEntries = {{{"english", "en", &englishHyphenator},
@@ -44,7 +48,8 @@ const EntryArray& entries() {
                                        {"swedish", "sv", &swedishHyphenator},
                                        {"ukrainian", "uk", &ukrainianHyphenator},
                                        {"finnish", "fi", &finnishHyphenator},
-                                       {"portuguese", "pt", &portugueseHyphenator}}};
+                                       {"portuguese", "pt", &portugueseHyphenator},
+                                       {"romanian", "ro", &romanianHyphenator}}};
   return kEntries;
 }
 

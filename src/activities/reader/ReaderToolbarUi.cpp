@@ -3,6 +3,7 @@
 #include <FreeInkUIIcon.h>
 #include <GfxRenderer.h>
 #include <I18n.h>
+#include <Logging.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -10,6 +11,7 @@
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
+#include "components/icons/readerTextPanelIcons.h"
 #include "components/icons/readerToolbarIcons.h"
 
 namespace fui = freeink::ui;
@@ -20,7 +22,9 @@ constexpr fui::ActionId ACTION_TOOL = 2;     // value = 0 Contents, 1 Text, 2 Mo
 constexpr fui::ActionId ACTION_PREV = 3;     // scrub row: previous chapter
 constexpr fui::ActionId ACTION_NEXT = 4;     // scrub row: next chapter
 constexpr fui::ActionId ACTION_SCRUB = 5;    // progress track: dragPermille along the book
-constexpr fui::ActionId ACTION_ROW = 6;      // panel list row, value = row index
+// Panel list row, value = row index; in the Text grid a cell, value = TextCell.
+// One id for both: UiAppHost's handler table holds 6 actions.
+constexpr fui::ActionId ACTION_ROW = 6;
 
 // Scrub row: two small round-cornered chapter buttons flanking a thin progress
 // track with a round knob -- the reading page's chrome is light, so the
@@ -40,6 +44,10 @@ constexpr int kPanelHeightPercent = 62;
 constexpr int kPanelHeightMaxPercent = 72;
 // Landscape has less vertical room; leave a narrow page strip for tap-to-dismiss.
 constexpr int kLandscapePanelHeightPercent = 88;
+// Text panel: size stepper / font button row, and the setting tiles below it.
+constexpr int16_t kTextTopRowH = 48;
+constexpr int16_t kTextTilePad = 8;
+constexpr int16_t kTextIcon = 24;
 }  // namespace
 
 ReaderToolbarUi::ReaderToolbarUi(GfxRenderer& renderer) : UiAppHost(renderer) {}
@@ -51,6 +59,7 @@ void ReaderToolbarUi::begin() {
   for (fui::ActionId id = ACTION_DISMISS; id <= ACTION_ROW; ++id) {
     app.on(id, &ReaderToolbarUi::onAction, this);
   }
+  if (app.handlerOverflowed()) LOG_ERR("TOOLBAR", "action handler table full; taps will be dropped");
   app.setScreen(&ReaderToolbarUi::screenFn, this);
 }
 
@@ -62,10 +71,13 @@ void ReaderToolbarUi::render() {
   for (int pass = 0; pass < 3 && nav_.consumeRebuildNeeded(); ++pass) renderUi();
 }
 
-ReaderToolbarUi::Routed ReaderToolbarUi::route(const MappedInputManager& input) {
+ReaderToolbarUi::Routed ReaderToolbarUi::route(const MappedInputManager& input, const bool withLongPress) {
   pending_ = Routed{};
   // routeHeld: the scrub track is a drag target, so held frames must reach it.
-  const auto touch = routeTouch(input, false, /*routeHeld=*/true);
+  // withLongPress is the caller's (the Text grid's cells open a value list on
+  // a hold); the other overlays keep plain taps, so a long touch there still
+  // acts as a tap.
+  const auto touch = routeTouch(input, withLongPress, /*routeHeld=*/true);
   pending_.routed = touch.routed;
   pending_.x = touch.snap.touchX;
   pending_.y = touch.snap.touchY;
@@ -81,6 +93,7 @@ void ReaderToolbarUi::onAction(const fui::ActionEvent& event, void* user) {
   Routed& out = self->pending_;
   out.value = event.value;
   out.permille = event.dragPermille;
+  out.longPress = event.longPress;
   if (event.action >= ACTION_DISMISS && event.action <= ACTION_ROW) out.event = static_cast<Event>(event.action);
   if (out.event == Event::Scrub && event.dragPermille < 0) out.event = Event::None;
   // A handled action repaints through the reader's own fast path, not through
@@ -90,7 +103,9 @@ void ReaderToolbarUi::onAction(const fui::ActionEvent& event, void* user) {
 
 void ReaderToolbarUi::screenFn(UiScreen& screen, void* user) {
   auto* self = static_cast<ReaderToolbarUi*>(user);
-  if (self->model_.panel) {
+  if (self->model_.panel && self->model_.textGrid) {
+    self->buildTextGrid(screen);
+  } else if (self->model_.panel) {
     self->buildPanel(screen);
   } else {
     self->buildToolbar(screen);
@@ -124,7 +139,9 @@ void ReaderToolbarUi::buildToolRow(UiScreen& screen, const fui::LayoutAnchor anc
     const fui::Rect iconRect{static_cast<int16_t>(slot.x + (slot.width - 24) / 2),
                              static_cast<int16_t>(slot.y + (slot.height - 24) / 2), 24, 24};
     screen.target().bitmap(iconRect, icons[i], fui::BitmapMode::Center);
-    screen.frame().hit(slot, ACTION_TOOL, static_cast<int16_t>(i), fui::InputTouch);
+    // The Text grid routes long-presses; a slow touch here must still switch.
+    screen.frame().hit(slot, ACTION_TOOL, static_cast<int16_t>(i),
+                       model_.textGrid ? fui::InputTouch | fui::InputLongPress : fui::InputTouch);
   }
 }
 
@@ -323,4 +340,162 @@ void ReaderToolbarUi::buildPanel(UiScreen& screen) {
     pageStyle.align = fui::TextAlign::Right;
     screen.target().text(pageIndicatorRect_, buf, pageStyle);
   }
+}
+
+// Text panel: [A-] 14.5 pt [A+] | [Aa <family>] on top, then the setting tiles,
+// then the Contents / Text / More switcher. Every cell is one tap target
+// (InputLongPress too: a hold opens the value list). The sheet is sized from
+// its content, so it covers only what the grid needs.
+void ReaderToolbarUi::buildTextGrid(UiScreen& screen) {
+  const auto& tokens = screen.theme();
+  const fui::Rect safe = screen.frame().safeRect();
+  const bool landscape = safe.width > safe.height;
+
+  fui::SheetProps sheetProps;
+  sheetProps.anchor = fui::SheetEdge::Bottom;
+  sheetProps.dismissAction = ACTION_DISMISS;  // tap the page above the sheet = back to the toolbar
+  sheetProps.grabberMargin = tokens.spaceLg;
+  sheetProps.grabberInset = static_cast<int16_t>(tokens.spaceLg + tokens.spaceMd);
+  const int16_t grabberBand =
+      static_cast<int16_t>(sheetProps.grabberMargin + sheetProps.grabberHeight + sheetProps.grabberInset);
+
+  const int tileCount = std::clamp(model_.tileCount, 0, kMaxTextTiles);
+  const int columns = landscape ? kLandscapeTextTileColumns : kTextTileColumns;
+  const int tileRows = (tileCount + columns - 1) / columns;
+  const int16_t labelH = screen.target().lineHeight(tokens.smallText.font);
+  const int16_t valueH = screen.target().lineHeight(tokens.bodyText.font);
+  const int16_t tileH = static_cast<int16_t>(2 * kTextTilePad + kTextIcon + tokens.spaceSm + labelH + valueH);
+  const int16_t gap = tokens.spaceSm;
+  const int16_t gridH = tileRows > 0 ? static_cast<int16_t>(tileRows * tileH + (tileRows - 1) * gap) : 0;
+  const int16_t contentH = static_cast<int16_t>(kTextTopRowH + tokens.spaceMd + gridH + tokens.spaceMd +
+                                                tokens.spaceSm + kToolRowH + tokens.spaceSm);
+  const int16_t sheetH = static_cast<int16_t>(std::min<int>(contentH + grabberBand, safe.height));
+  screen.sheet(sheetProps, sheetH);
+  // The sheet's dismiss target takes plain taps only; long-presses are routed
+  // on this screen, so a slow touch on the page above must dismiss as well.
+  const int16_t pageH = static_cast<int16_t>(safe.height - sheetH);
+  if (pageH > 0) {
+    screen.frame().hit(fui::Rect{safe.x, safe.y, safe.width, pageH}, ACTION_DISMISS, 0, fui::InputLongPress);
+  }
+  textColumns_ = columns;
+  screen.insetContent(fui::Insets{0, tokens.spaceLg, 0, tokens.spaceLg});
+
+  // Switcher along the bottom edge. The content band is already spaceLg-inset,
+  // so the tool slots land where the toolbar's do.
+  screen.spacer(tokens.spaceSm, fui::LayoutAnchor::Bottom);
+  buildToolRow(screen, fui::LayoutAnchor::Bottom, 0);
+  screen.spacer(tokens.spaceSm, fui::LayoutAnchor::Bottom);
+
+  // Top row: size stepper on the left half, font button on the right half.
+  {
+    const fui::Rect row = screen.takeTop(kTextTopRowH, tokens.spaceMd);
+    const int16_t halfW = static_cast<int16_t>((row.width - gap) / 2);
+    const fui::Rect downRect{row.x, row.y, kTextTopRowH, kTextTopRowH};
+    const fui::Rect upRect{static_cast<int16_t>(row.x + halfW - kTextTopRowH), row.y, kTextTopRowH, kTextTopRowH};
+    drawTextCell(screen, downRect, TEXT_CELL_SIZE_DOWN, &icon_text_size_down_24, nullptr, nullptr);
+    drawTextCell(screen, upRect, TEXT_CELL_SIZE_UP, &icon_text_size_up_24, nullptr, nullptr);
+    if (model_.sizeLabel) {
+      fui::TextStyle sizeStyle = tokens.bodyText;
+      sizeStyle.bold = true;
+      sizeStyle.align = fui::TextAlign::Center;
+      const int16_t labelX = static_cast<int16_t>(downRect.right() + gap);
+      const fui::Rect sizeRect{labelX, static_cast<int16_t>(row.y + (row.height - valueH) / 2),
+                               static_cast<int16_t>(upRect.x - gap - labelX), valueH};
+      screen.target().text(sizeRect, model_.sizeLabel, sizeStyle);
+    }
+    const fui::Rect fontRect{static_cast<int16_t>(row.x + halfW + gap), row.y,
+                             static_cast<int16_t>(row.width - halfW - gap), kTextTopRowH};
+    drawTextCell(screen, fontRect, TEXT_CELL_FONT, &icon_reader_text_24, model_.fontLabel, nullptr);
+  }
+
+  // Setting tiles.
+  if (tileCount > 0 && model_.tiles) {
+    const fui::Rect grid = screen.takeTop(gridH, 0);
+    const int16_t tileW = static_cast<int16_t>((grid.width - gap * (columns - 1)) / columns);
+    for (int i = 0; i < tileCount; ++i) {
+      const int r = i / columns;
+      const int c = i % columns;
+      const fui::Rect rect{static_cast<int16_t>(grid.x + c * (tileW + gap)),
+                           static_cast<int16_t>(grid.y + r * (tileH + gap)), tileW, tileH};
+      const TextTile& tile = model_.tiles[i];
+      drawTextCell(screen, rect, TEXT_CELL_FIRST_TILE + i, tile.icon, tile.label, tile.value);
+    }
+  }
+}
+
+// One outlined cell; the button cursor inverts it. Three shapes: icon only
+// (size steps), icon + one line (font button), icon / name / value (tiles).
+void ReaderToolbarUi::drawTextCell(UiScreen& screen, const fui::Rect& rect, const int cell, const freeink::Icon* icon,
+                                   const char* label, const char* value) {
+  const auto& tokens = screen.theme();
+  const bool focused = model_.focusedCell == cell;
+  const fui::Color ink = focused ? fui::Color::White : fui::Color::Black;
+  auto& target = screen.target();
+  target.fill(rect, fui::Paint::solid(focused ? fui::Color::Black : fui::Color::White), tokens.controlRadius);
+  target.stroke(rect, fui::Paint::solid(fui::Color::Black), 2, tokens.controlRadius);
+
+  const fui::Rect inner = rect.inset(fui::Insets{kTextTilePad, kTextTilePad, kTextTilePad, kTextTilePad});
+  if (!label && !value) {
+    if (icon) {
+      const fui::Rect iconRect{static_cast<int16_t>(rect.x + (rect.width - kTextIcon) / 2),
+                               static_cast<int16_t>(rect.y + (rect.height - kTextIcon) / 2), kTextIcon, kTextIcon};
+      target.bitmap(iconRect, fui::bitmapFromIcon(*icon), fui::BitmapMode::Center, fui::Paint::solid(ink));
+    }
+  } else if (!value) {
+    int16_t textX = inner.x;
+    if (icon) {
+      const fui::Rect iconRect{inner.x, static_cast<int16_t>(rect.y + (rect.height - kTextIcon) / 2), kTextIcon,
+                               kTextIcon};
+      target.bitmap(iconRect, fui::bitmapFromIcon(*icon), fui::BitmapMode::Center, fui::Paint::solid(ink));
+      textX = static_cast<int16_t>(inner.x + kTextIcon + tokens.spaceSm);
+    }
+    fui::TextStyle style = tokens.bodyText;
+    style.bold = true;
+    style.color = ink;
+    const int16_t lineH = target.lineHeight(style.font);
+    target.text(fui::Rect{textX, static_cast<int16_t>(rect.y + (rect.height - lineH) / 2),
+                          static_cast<int16_t>(inner.right() - textX), lineH},
+                label, style);
+  } else {
+    int16_t y = inner.y;
+    if (icon) {
+      const fui::Rect iconRect{static_cast<int16_t>(rect.x + (rect.width - kTextIcon) / 2), y, kTextIcon, kTextIcon};
+      target.bitmap(iconRect, fui::bitmapFromIcon(*icon), fui::BitmapMode::Center, fui::Paint::solid(ink));
+    }
+    y = static_cast<int16_t>(y + kTextIcon + tokens.spaceSm);
+    fui::TextStyle labelStyle = tokens.smallText;
+    labelStyle.align = fui::TextAlign::Center;
+    labelStyle.color = ink;
+    const int16_t labelH = target.lineHeight(labelStyle.font);
+    if (label) target.text(fui::Rect{inner.x, y, inner.width, labelH}, label, labelStyle);
+    y = static_cast<int16_t>(y + labelH);
+    fui::TextStyle valueStyle = tokens.bodyText;
+    valueStyle.align = fui::TextAlign::Center;
+    valueStyle.bold = true;
+    valueStyle.color = ink;
+    target.text(fui::Rect{inner.x, y, inner.width, target.lineHeight(valueStyle.font)}, value, valueStyle);
+  }
+  screen.frame().hit(rect, ACTION_ROW, static_cast<int16_t>(cell), fui::InputTouch | fui::InputLongPress);
+}
+
+int ReaderToolbarUi::textCellInRow(const int cell, const int rowDirection, const int tileCount) const {
+  if (tileCount <= 0) return cell;
+  const int columns = textColumns_;
+  const int tileRows = (tileCount + columns - 1) / columns;
+  // Column of a top-row cell in tile terms: the steppers sit over the first
+  // columns, the font button over the right half.
+  const auto topToColumn = [columns](int c) { return c == TEXT_CELL_FONT ? columns / 2 : c; };
+  const auto columnToTop = [columns](int col) {
+    return col >= columns / 2 ? static_cast<int>(TEXT_CELL_FONT) : std::min(col, static_cast<int>(TEXT_CELL_SIZE_UP));
+  };
+  const auto tileAt = [columns, tileCount](int row, int col) {
+    return static_cast<int>(TEXT_CELL_FIRST_TILE) + std::min(row * columns + col, tileCount - 1);
+  };
+  if (cell < TEXT_CELL_FIRST_TILE) {
+    return tileAt(rowDirection > 0 ? 0 : tileRows - 1, topToColumn(cell));
+  }
+  const int tile = cell - TEXT_CELL_FIRST_TILE;
+  const int row = tile / columns + rowDirection;
+  if (row < 0 || row >= tileRows) return columnToTop(tile % columns);
+  return tileAt(row, tile % columns);
 }

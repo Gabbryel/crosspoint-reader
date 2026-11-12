@@ -69,7 +69,7 @@ class EpubReaderActivity final : public ReaderActivity {
   enum class Overlay { None, Toolbar, Contents, Text, More };
   Overlay overlay = Overlay::None;
   int focusedTool = 0;  // toolbar tool focus: 0=Contents, 1=Text, 2=More
-  int panelIndex = 0;   // selected row within the active panel
+  int panelIndex = 0;   // selected row within the active panel (Text: ReaderToolbarUi::TextCell)
   // Panel list navigation: a tap steps one row, a hold jumps PANEL_HOLD_STEP rows in one go
   // (a contents list runs to hundreds of chapters). One jump per hold, not a repeat -- every
   // step repaints the panel, so repeating is bounded by the e-ink refresh anyway and reads as
@@ -83,9 +83,9 @@ class EpubReaderActivity final : public ReaderActivity {
   // FreeInkUI chrome + tap targets for the overlay; created when it opens,
   // released when it closes.
   std::unique_ptr<ReaderToolbarUi> toolbarUi;
-  // Modal option picker over the panel (same component the Settings screens
-  // use), for enum rows: font size / line spacing / alignment / orientation /
-  // auto page turn. Toggle rows stay one-tap toggles, as in Settings.
+  // Modal value list over the panel (same component the Settings screens
+  // use): a long-press on a Text tile, and the More panel's orientation /
+  // auto page turn rows.
   OptionPopup overlayPopup;
   // True while a clean-page snapshot (renderer.storeBwBuffer) backs the open
   // overlay, letting panel->toolbar steps restore the page without a full
@@ -213,10 +213,14 @@ class EpubReaderActivity final : public ReaderActivity {
   void handleOverlayInput();
   void renderOverlay();
   std::string currentChapterTitle() const;
-  // Text panel rows (font, size, line spacing, alignment, focus reading).
-  std::string textRowName(int row) const;
-  std::string textRowValue(int row) const;
-  void showTextRowPopup(int row);
+  // Text panel tile grid (cells: ReaderToolbarUi::TextCell, then one per tile).
+  int textCellCount() const;
+  void fillTextGridModel(ReaderToolbarUi::Model& model);
+  // Tap/Confirm steps the cell's value; a long-press opens its value list.
+  void activateTextCell(int cell, bool openList);
+  void stepTextFontSize(int direction);
+  void showTextCellPopup(int cell);
+  void openTextFontPicker();
   // Persist + re-paginate + re-render under the open panel (live preview).
   void applyTextSettingLive();
   void paintOverlayPopup();

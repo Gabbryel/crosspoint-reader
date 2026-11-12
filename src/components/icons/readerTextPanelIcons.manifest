@@ -1,0 +1,19 @@
+# Regenerate from the repository root with:
+#   python3 freeink-sdk/libs/assets/Icons/tools/gen_icons.py \
+#     --manifest src/components/icons/readerTextPanelIcons.manifest \
+#     --svgdir freeink-sdk/libs/assets/Icons/lucide/icons \
+#     --sizes 24 --out src/components/icons/readerTextPanelIcons.h
+text-size-down = a-arrow-down
+text-size-up = a-arrow-up
+text-weight = bold
+text-line-spacing = list-chevrons-up-down
+text-para-spacing = pilcrow
+text-word-spacing = space
+text-char-spacing = move-horizontal
+text-indent = list-indent-increase
+text-alignment = text-align-justify
+text-margins = square-dashed
+text-hyphenation = text-wrap
+text-book-style = book-type
+text-anti-aliasing = contrast
+text-focus = scan-eye

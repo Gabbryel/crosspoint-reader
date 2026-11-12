@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <functional>
 #include <iterator>
 #include <limits>
@@ -56,6 +57,7 @@
 #include "clippings/ClippingText.h"
 #include "clippings/ClippingsManager.h"
 #include "components/UITheme.h"
+#include "components/icons/readerTextPanelIcons.h"
 #include "fontIds.h"
 #include "util/BookmarkUtil.h"
 #include "util/ButtonNavigator.h"
@@ -554,9 +556,8 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
       }
       int top, right, bottom, left;
       renderer.getOrientedViewableTRBL(&top, &right, &bottom, &left);
-      auto lookup = makeUniqueNoThrow<DictionaryWordSelectActivity>(renderer, mappedInput, std::move(page),
-                                                                    left + SETTINGS.screenMargin,
-                                                                    top + readerTopInset(), clipping.text);
+      auto lookup = makeUniqueNoThrow<DictionaryWordSelectActivity>(
+          renderer, mappedInput, std::move(page), left + SETTINGS.screenMargin, top + readerTopInset(), clipping.text);
       if (!lookup) {
         LOG_ERR("CLIP", "OOM: dictionary lookup activity");
         requestUpdate();
@@ -2687,17 +2688,170 @@ void EpubReaderActivity::renderStatusBar() const {
 // ---------------------------------------------------------------------------
 
 namespace {
-constexpr StrId kTextRowNames[] = {StrId::STR_FONT,         StrId::STR_FONT_SIZE,      StrId::STR_FONT_WEIGHT,
-                                   StrId::STR_LINE_SPACING, StrId::STR_PARA_ALIGNMENT, StrId::STR_FOCUS_READING};
 constexpr StrId kWeightIds[] = {StrId::STR_WEIGHT_NORMAL, StrId::STR_WEIGHT_PLUS_1, StrId::STR_WEIGHT_PLUS_2,
                                 StrId::STR_WEIGHT_PLUS_3};
 static_assert(std::size(kWeightIds) == CrossPointSettings::FONT_WEIGHT_MAX + 1, "weight labels");
-// Row index of the Focus Reading toggle in the Text panel (kTextRowNames order).
-constexpr int kTextRowFocusReading = 5;
 constexpr StrId kAlignIds[] = {StrId::STR_JUSTIFY, StrId::STR_ALIGN_LEFT, StrId::STR_CENTER, StrId::STR_ALIGN_RIGHT,
                                StrId::STR_BOOK_S_STYLE};
-constexpr int kTextRowCount = static_cast<int>(std::size(kTextRowNames));
 static_assert(std::size(kAlignIds) == CrossPointSettings::PARAGRAPH_ALIGNMENT_COUNT, "alignment labels");
+constexpr StrId kCharSpacingIds[] = {StrId::STR_SPACING_MINUS_2, StrId::STR_SPACING_MINUS_1, StrId::STR_SPACING_ZERO,
+                                     StrId::STR_SPACING_PLUS_1, StrId::STR_SPACING_PLUS_2};
+static_assert(std::size(kCharSpacingIds) == 2 * CrossPointSettings::CHARACTER_SPACING_OFFSET + 1,
+              "character spacing labels");
+constexpr int kMaxParagraphIndent = 5;  // spaces; same range as the Text settings screen
+
+// Text panel tiles, in grid order. The id is also the tile's position.
+enum TextTileId : int {
+  TILE_WEIGHT,
+  TILE_LINE_SPACING,
+  TILE_PARA_SPACING,
+  TILE_WORD_SPACING,
+  TILE_CHAR_SPACING,
+  TILE_INDENT,
+  TILE_ALIGNMENT,
+  TILE_MARGINS,
+  TILE_HYPHENATION,
+  TILE_BOOK_STYLE,
+  TILE_ANTI_ALIASING,
+  TILE_FOCUS_READING,
+  TILE_COUNT
+};
+struct TextTileDef {
+  StrId label;
+  const freeink::Icon* icon;
+};
+const TextTileDef kTextTileDefs[] = {
+    {StrId::STR_TILE_WEIGHT, &icon_text_weight_24},
+    {StrId::STR_TILE_LINE_SPACING, &icon_text_line_spacing_24},
+    {StrId::STR_TILE_PARA_SPACING, &icon_text_para_spacing_24},
+    {StrId::STR_TILE_WORD_SPACING, &icon_text_word_spacing_24},
+    {StrId::STR_TILE_CHAR_SPACING, &icon_text_char_spacing_24},
+    {StrId::STR_TILE_INDENT, &icon_text_indent_24},
+    {StrId::STR_TILE_ALIGNMENT, &icon_text_alignment_24},
+    {StrId::STR_TILE_MARGINS, &icon_text_margins_24},
+    {StrId::STR_TILE_HYPHENATION, &icon_text_hyphenation_24},
+    {StrId::STR_TILE_BOOK_STYLE, &icon_text_book_style_24},
+    {StrId::STR_TILE_ANTI_ALIASING, &icon_text_anti_aliasing_24},
+    {StrId::STR_TILE_FOCUS_READING, &icon_text_focus_24},
+};
+static_assert(std::size(kTextTileDefs) == TILE_COUNT, "one definition per tile");
+static_assert(TILE_COUNT <= ReaderToolbarUi::kMaxTextTiles, "tile storage");
+
+// Hold on Confirm that opens a cell's value list instead of stepping it.
+constexpr unsigned long TEXT_CELL_HOLD_MS = 700;
+
+// The on/off setting a toggle tile flips, or nullptr for a stepped tile.
+uint8_t* textTileToggle(const int tile) {
+  switch (tile) {
+    case TILE_PARA_SPACING:
+      return &SETTINGS.extraParagraphSpacing;
+    case TILE_HYPHENATION:
+      return &SETTINGS.hyphenationEnabled;
+    case TILE_BOOK_STYLE:
+      return &SETTINGS.embeddedStyle;
+    case TILE_ANTI_ALIASING:
+      return &SETTINGS.textAntiAliasing;
+    case TILE_FOCUS_READING:
+      return &SETTINGS.focusReadingEnabled;
+    default:
+      return nullptr;
+  }
+}
+
+// Current value of a tile, as shown under its name. Assigns into `out` so a
+// repaint reuses the string's storage.
+void textTileValue(const int tile, std::string& out) {
+  if (const uint8_t* toggle = textTileToggle(tile)) {
+    out = *toggle ? tr(STR_STATE_ON) : tr(STR_STATE_OFF);
+    return;
+  }
+  char buf[16];
+  switch (tile) {
+    case TILE_WEIGHT:
+      out = I18N.get(kWeightIds[SETTINGS.fontWeight % std::size(kWeightIds)]);
+      return;
+    case TILE_LINE_SPACING: {
+      // "+20%" rather than the list label "+20% (Default)", which does not fit a tile.
+      const float mult = LINE_SPACING_MULTIPLIERS[SETTINGS.lineSpacing % CrossPointSettings::LINE_COMPRESSION_COUNT];
+      const int percent = static_cast<int>(std::lround((mult - 1.0f) * 100.0f));
+      snprintf(buf, sizeof(buf), "%s%d%%", percent > 0 ? "+" : "", percent);
+      out = buf;
+      return;
+    }
+    case TILE_WORD_SPACING:
+      snprintf(buf, sizeof(buf), "%u%%", static_cast<unsigned>(SETTINGS.wordSpacing));
+      out = buf;
+      return;
+    case TILE_CHAR_SPACING:
+      out = I18N.get(kCharSpacingIds[std::min<size_t>(SETTINGS.characterSpacing, std::size(kCharSpacingIds) - 1)]);
+      return;
+    case TILE_INDENT: {
+      const int spaces = std::clamp<int>(SETTINGS.paragraphIndentSpaces, 0, kMaxParagraphIndent);
+      if (spaces == 0) {
+        out = tr(STR_STATE_OFF);
+        return;
+      }
+      snprintf(buf, sizeof(buf), "%d", spaces);
+      out = buf;
+      return;
+    }
+    case TILE_ALIGNMENT: {
+      // "Book's Style" does not fit a tile; the value list keeps the full name.
+      const uint8_t align = SETTINGS.paragraphAlignment % CrossPointSettings::PARAGRAPH_ALIGNMENT_COUNT;
+      out = align == CrossPointSettings::BOOK_STYLE ? tr(STR_TILE_ALIGN_BOOK) : I18N.get(kAlignIds[align]);
+      return;
+    }
+    case TILE_MARGINS:
+      snprintf(buf, sizeof(buf), "%u", static_cast<unsigned>(SETTINGS.screenMargin));
+      out = buf;
+      return;
+    default:
+      out.clear();
+      return;
+  }
+}
+
+// One tap on a stepped tile: the next value, wrapping to the first.
+void stepTextTile(const int tile) {
+  if (uint8_t* toggle = textTileToggle(tile)) {
+    *toggle = *toggle ? 0 : 1;
+    return;
+  }
+  using CPS = CrossPointSettings;
+  switch (tile) {
+    case TILE_WEIGHT:
+      SETTINGS.fontWeight = static_cast<uint8_t>((SETTINGS.fontWeight + 1) % (CPS::FONT_WEIGHT_MAX + 1));
+      break;
+    case TILE_LINE_SPACING:
+      SETTINGS.lineSpacing = static_cast<uint8_t>((SETTINGS.lineSpacing + 1) % CPS::LINE_COMPRESSION_COUNT);
+      break;
+    case TILE_WORD_SPACING: {
+      const int next =
+          std::clamp<int>(SETTINGS.wordSpacing, CPS::WORD_SPACING_MIN, CPS::WORD_SPACING_MAX) + CPS::WORD_SPACING_STEP;
+      SETTINGS.wordSpacing = static_cast<uint8_t>(next > CPS::WORD_SPACING_MAX ? CPS::WORD_SPACING_MIN : next);
+      break;
+    }
+    case TILE_CHAR_SPACING:
+      SETTINGS.characterSpacing = static_cast<uint8_t>((SETTINGS.characterSpacing + 1) % std::size(kCharSpacingIds));
+      break;
+    case TILE_INDENT:
+      SETTINGS.paragraphIndentSpaces =
+          static_cast<uint8_t>((SETTINGS.paragraphIndentSpaces + 1) % (kMaxParagraphIndent + 1));
+      break;
+    case TILE_ALIGNMENT:
+      SETTINGS.paragraphAlignment =
+          static_cast<uint8_t>((SETTINGS.paragraphAlignment + 1) % CPS::PARAGRAPH_ALIGNMENT_COUNT);
+      break;
+    case TILE_MARGINS: {
+      const int next = std::clamp<int>(SETTINGS.screenMargin, CPS::SCREEN_MARGIN_MIN, CPS::SCREEN_MARGIN_MAX) +
+                       CPS::SCREEN_MARGIN_STEP;
+      SETTINGS.screenMargin = static_cast<uint8_t>(next > CPS::SCREEN_MARGIN_MAX ? CPS::SCREEN_MARGIN_MIN : next);
+      break;
+    }
+    default:
+      break;
+  }
+}
 }  // namespace
 
 bool EpubReaderActivity::usesToolbarMenu() const {
@@ -2715,30 +2869,92 @@ std::string EpubReaderActivity::currentChapterTitle() const {
   return tr(STR_UNNAMED);
 }
 
-std::string EpubReaderActivity::textRowName(int row) const {
-  return row >= 0 && row < kTextRowCount ? I18N.get(kTextRowNames[row]) : "";
+int EpubReaderActivity::textCellCount() const {
+  return static_cast<int>(ReaderToolbarUi::TEXT_CELL_FIRST_TILE) + static_cast<int>(TILE_COUNT);
 }
 
-std::string EpubReaderActivity::textRowValue(int row) const {
-  static constexpr StrId kFamily[] = {StrId::STR_NOTO_SANS};
-  switch (row) {
-    case 0:
-      if (SETTINGS.sdFontFamilyName[0] != '\0') return SETTINGS.sdFontFamilyName;
-      return I18N.get(kFamily[SETTINGS.fontFamily % CrossPointSettings::FONT_FAMILY_COUNT]);
-    case 1: {
-      char label[12];
-      formatHalfPointSize(label, sizeof(label), SETTINGS.fontHalfPointSize());
-      return label;
-    }
-    case 2:
-      return I18N.get(kWeightIds[SETTINGS.fontWeight % std::size(kWeightIds)]);
-    case 3:
-      return I18N.get(LINE_SPACING_IDS[SETTINGS.lineSpacing % CrossPointSettings::LINE_COMPRESSION_COUNT]);
-    case 4:
-      return I18N.get(kAlignIds[SETTINGS.paragraphAlignment % CrossPointSettings::PARAGRAPH_ALIGNMENT_COUNT]);
-    default:
-      return "";
+void EpubReaderActivity::fillTextGridModel(ReaderToolbarUi::Model& model) {
+  auto& text = toolbarUi->textGridText();
+  char size[12];
+  formatHalfPointSize(size, sizeof(size), SETTINGS.fontHalfPointSize());
+  text.sizeLabel = size;
+  if (SETTINGS.sdFontFamilyName[0] != '\0') {
+    text.fontLabel = SETTINGS.sdFontFamilyName;
+  } else {
+    text.fontLabel = tr(STR_NOTO_SANS);  // the only built-in family
   }
+  for (int i = 0; i < TILE_COUNT; ++i) {
+    textTileValue(i, text.values[i]);
+    text.tiles[i].icon = kTextTileDefs[i].icon;
+    text.tiles[i].label = I18N.get(kTextTileDefs[i].label);
+    text.tiles[i].value = text.values[i].c_str();
+  }
+  model.textGrid = true;
+  model.sizeLabel = text.sizeLabel.c_str();
+  model.fontLabel = text.fontLabel.c_str();
+  model.tiles = text.tiles;
+  model.tileCount = TILE_COUNT;
+}
+
+void EpubReaderActivity::activateTextCell(const int cell, const bool openList) {
+  if (cell < 0 || cell >= textCellCount()) return;
+  if (cell == ReaderToolbarUi::TEXT_CELL_FONT) {
+    openTextFontPicker();
+    return;
+  }
+  const int tile = cell - ReaderToolbarUi::TEXT_CELL_FIRST_TILE;
+  // On/off tiles have no list to open: a hold toggles them like a tap.
+  if (openList && (tile < 0 || !textTileToggle(tile))) {
+    showTextCellPopup(cell);
+    return;
+  }
+  if (cell == ReaderToolbarUi::TEXT_CELL_SIZE_DOWN || cell == ReaderToolbarUi::TEXT_CELL_SIZE_UP) {
+    stepTextFontSize(cell == ReaderToolbarUi::TEXT_CELL_SIZE_UP ? 1 : -1);
+    return;
+  }
+  stepTextTile(tile);
+  // Smoothing changes no layout, so a FAST diff of the identical B/W page would
+  // leave the old gray edges on the glass: force a full refresh.
+  if (tile == TILE_ANTI_ALIASING) {
+    RenderLock lock;  // the render task reads and resets it while drawing
+    pagesUntilFullRefresh = 1;
+  }
+  applyTextSettingLive();
+}
+
+// A− / A+: the neighbouring size the active family ships. No wrap, and no
+// re-pagination when already at the end of the range.
+void EpubReaderActivity::stepTextFontSize(const int direction) {
+  const auto sizes = readerFontHalfPointSizes(&sdFontSystem.registry(), SETTINGS.sdFontFamilyName);
+  if (sizes.empty()) return;
+  const uint8_t cur = snapToNearestPointSize(sizes, SETTINGS.fontHalfPointSize());
+  const auto it = std::find(sizes.begin(), sizes.end(), cur);
+  const int index = it == sizes.end() ? 0 : static_cast<int>(it - sizes.begin());
+  const int next = std::clamp(index + direction, 0, static_cast<int>(sizes.size()) - 1);
+  if (sizes[next] == SETTINGS.fontHalfPointSize()) return;
+  SETTINGS.setFontHalfPointSize(sizes[next]);
+  applyTextSettingLive();
+}
+
+// Full font picker (built-in + SD fonts, live preview) -- the same screen
+// Settings uses; a popup cannot scroll a long font list.
+void EpubReaderActivity::openTextFontPicker() {
+  overlay = Overlay::None;
+  overlayPopup.dismiss();
+  discardOverlayPage();
+  {
+    RenderLock lock;  // the picker paints the framebuffer next
+    settleOverlayRefresh();
+  }
+  startChildActivity(std::make_unique<TextSettingsActivity>(renderer, mappedInput, &sdFontSystem.registry(),
+                                                            TextSettingsActivity::Tab::Family),
+                     [this](const ActivityResult&) {
+                       applyReaderTextSettings();
+                       overlay = Overlay::Text;  // back to the Text panel
+                       panelIndex = ReaderToolbarUi::TEXT_CELL_FONT;
+                       if (toolbarUi) toolbarUi->begin();  // the picker drew its own FUI screen
+                       requestUpdate();                    // re-render page + Text panel
+                     });
 }
 
 // Live apply: persist, re-paginate, and let renderBook() redraw the page with
@@ -2749,51 +2965,102 @@ void EpubReaderActivity::applyTextSettingLive() {
   requestUpdate();
 }
 
-// Settings-style option pickers for the Text panel's enum rows. Every
+// Settings-style value list for a Text panel cell (a long-press). Every
 // selection applies immediately to the page under the sheet.
-void EpubReaderActivity::showTextRowPopup(const int row) {
-  switch (row) {
-    case 1: {
-      // The point sizes the active family actually ships.
-      const auto sizes = readerFontHalfPointSizes(&sdFontSystem.registry(), SETTINGS.sdFontFamilyName);
-      if (sizes.empty()) return;
-      std::vector<std::string> labels;
-      labels.reserve(sizes.size());
-      for (const uint8_t half : sizes) {
-        char label[12];
-        formatHalfPointSize(label, sizeof(label), half);
-        labels.push_back(label);
-      }
-      const uint8_t cur = snapToNearestPointSize(sizes, SETTINGS.fontHalfPointSize());
-      int curIdx = 0;
-      for (size_t i = 0; i < sizes.size(); ++i) {
-        if (sizes[i] == cur) curIdx = static_cast<int>(i);
-      }
-      overlayPopup.show(StrId::STR_FONT_SIZE, labels, curIdx, [this, sizes](int idx) {
-        if (idx < 0 || idx >= static_cast<int>(sizes.size())) return;
-        SETTINGS.setFontHalfPointSize(sizes[idx]);
-        applyTextSettingLive();
-      });
-      break;
+void EpubReaderActivity::showTextCellPopup(const int cell) {
+  using CPS = CrossPointSettings;
+  const int tile = cell - ReaderToolbarUi::TEXT_CELL_FIRST_TILE;
+  if (cell == ReaderToolbarUi::TEXT_CELL_SIZE_DOWN || cell == ReaderToolbarUi::TEXT_CELL_SIZE_UP) {
+    // The point sizes the active family actually ships.
+    const auto sizes = readerFontHalfPointSizes(&sdFontSystem.registry(), SETTINGS.sdFontFamilyName);
+    if (sizes.empty()) return;
+    std::vector<std::string> labels;
+    labels.reserve(sizes.size());
+    for (const uint8_t half : sizes) {
+      char label[12];
+      formatHalfPointSize(label, sizeof(label), half);
+      labels.push_back(label);
     }
-    case 2:
+    const uint8_t cur = snapToNearestPointSize(sizes, SETTINGS.fontHalfPointSize());
+    int curIdx = 0;
+    for (size_t i = 0; i < sizes.size(); ++i) {
+      if (sizes[i] == cur) curIdx = static_cast<int>(i);
+    }
+    overlayPopup.show(StrId::STR_FONT_SIZE, labels, curIdx, [this, sizes](int idx) {
+      if (idx < 0 || idx >= static_cast<int>(sizes.size())) return;
+      SETTINGS.setFontHalfPointSize(sizes[idx]);
+      applyTextSettingLive();
+    });
+    paintOverlayPopup();
+    return;
+  }
+  // Numeric ranges become label lists: min, min+step, ... max.
+  const auto rangeLabels = [](int min, int max, int step, const char* suffix) {
+    std::vector<std::string> labels;
+    labels.reserve((max - min) / step + 1);
+    for (int v = min; v <= max; v += step) labels.push_back(std::to_string(v) + suffix);
+    return labels;
+  };
+  switch (tile) {
+    case TILE_WEIGHT:
       overlayPopup.show(StrId::STR_FONT_WEIGHT, kWeightIds, static_cast<int>(std::size(kWeightIds)),
                         SETTINGS.fontWeight % std::size(kWeightIds), [this](int idx) {
                           SETTINGS.fontWeight = static_cast<uint8_t>(idx);
                           applyTextSettingLive();  // reloads the TTF face / re-arms the bitmap smear
                         });
       break;
-    case 3:
+    case TILE_LINE_SPACING:
       overlayPopup.show(StrId::STR_LINE_SPACING, LINE_SPACING_IDS, static_cast<int>(std::size(LINE_SPACING_IDS)),
-                        SETTINGS.lineSpacing % CrossPointSettings::LINE_COMPRESSION_COUNT, [this](int idx) {
+                        SETTINGS.lineSpacing % CPS::LINE_COMPRESSION_COUNT, [this](int idx) {
                           SETTINGS.lineSpacing = static_cast<uint8_t>(idx);
                           applyTextSettingLive();
                         });
       break;
-    case 4:
+    case TILE_WORD_SPACING:
+      overlayPopup.show(StrId::STR_WORD_SPACING,
+                        rangeLabels(CPS::WORD_SPACING_MIN, CPS::WORD_SPACING_MAX, CPS::WORD_SPACING_STEP, "%"),
+                        (std::clamp<int>(SETTINGS.wordSpacing, CPS::WORD_SPACING_MIN, CPS::WORD_SPACING_MAX) -
+                         CPS::WORD_SPACING_MIN) /
+                            CPS::WORD_SPACING_STEP,
+                        [this](int idx) {
+                          SETTINGS.wordSpacing =
+                              static_cast<uint8_t>(CPS::WORD_SPACING_MIN + idx * CPS::WORD_SPACING_STEP);
+                          applyTextSettingLive();
+                        });
+      break;
+    case TILE_CHAR_SPACING:
+      overlayPopup.show(StrId::STR_CHARACTER_SPACING, kCharSpacingIds, static_cast<int>(std::size(kCharSpacingIds)),
+                        std::min<int>(SETTINGS.characterSpacing, std::size(kCharSpacingIds) - 1), [this](int idx) {
+                          SETTINGS.characterSpacing = static_cast<uint8_t>(idx);
+                          applyTextSettingLive();
+                        });
+      break;
+    case TILE_INDENT: {
+      std::vector<std::string> labels = rangeLabels(0, kMaxParagraphIndent, 1, "");
+      labels[0] = tr(STR_STATE_OFF);
+      overlayPopup.show(StrId::STR_PARAGRAPH_INDENTATION, labels,
+                        std::clamp<int>(SETTINGS.paragraphIndentSpaces, 0, kMaxParagraphIndent), [this](int idx) {
+                          SETTINGS.paragraphIndentSpaces = static_cast<uint8_t>(idx);
+                          applyTextSettingLive();
+                        });
+      break;
+    }
+    case TILE_ALIGNMENT:
       overlayPopup.show(StrId::STR_PARA_ALIGNMENT, kAlignIds, static_cast<int>(std::size(kAlignIds)),
-                        SETTINGS.paragraphAlignment % CrossPointSettings::PARAGRAPH_ALIGNMENT_COUNT, [this](int idx) {
+                        SETTINGS.paragraphAlignment % CPS::PARAGRAPH_ALIGNMENT_COUNT, [this](int idx) {
                           SETTINGS.paragraphAlignment = static_cast<uint8_t>(idx);
+                          applyTextSettingLive();
+                        });
+      break;
+    case TILE_MARGINS:
+      overlayPopup.show(StrId::STR_SCREEN_MARGIN,
+                        rangeLabels(CPS::SCREEN_MARGIN_MIN, CPS::SCREEN_MARGIN_MAX, CPS::SCREEN_MARGIN_STEP, ""),
+                        (std::clamp<int>(SETTINGS.screenMargin, CPS::SCREEN_MARGIN_MIN, CPS::SCREEN_MARGIN_MAX) -
+                         CPS::SCREEN_MARGIN_MIN) /
+                            CPS::SCREEN_MARGIN_STEP,
+                        [this](int idx) {
+                          SETTINGS.screenMargin =
+                              static_cast<uint8_t>(CPS::SCREEN_MARGIN_MIN + idx * CPS::SCREEN_MARGIN_STEP);
                           applyTextSettingLive();
                         });
       break;
@@ -2854,7 +3121,7 @@ void EpubReaderActivity::openOverlay(Overlay target) {
       break;
     }
     case Overlay::Text:
-      panelIndex = 0;
+      panelIndex = ReaderToolbarUi::TEXT_CELL_SIZE_UP;
       toolbarUi->nav().reset();
       break;
     case Overlay::More:
@@ -2969,13 +3236,8 @@ void EpubReaderActivity::renderOverlay() {
       return std::string(depth, ' ') + item.title;
     };
   } else if (overlay == Overlay::Text) {
-    model.panelTitle = tr(STR_TOOL_TEXT);
-    model.itemCount = kTextRowCount;
-    model.rowText = [this](int i) { return textRowName(i); };
-    model.rowValue = [this](int i) { return textRowValue(i); };
-    model.rowCheckbox = [](void*, int i, freeink::ui::ListItem& item) {
-      if (i == kTextRowFocusReading) GUI.setCheckboxRow(item, SETTINGS.focusReadingEnabled);
-    };
+    model.focusedCell = panelCursorShown ? panelIndex : -1;
+    fillTextGridModel(model);
   } else {
     model.panelTitle = tr(STR_TOOL_MORE);
     model.itemCount = static_cast<int>(moreItems.size());
@@ -3047,7 +3309,7 @@ void EpubReaderActivity::handleOverlayInput() {
 
   // Touch first: FreeInkUI routes the frame against the tap targets the last
   // render registered and hands back the action it mapped to.
-  const auto routed = toolbarUi->route(mappedInput);
+  const auto routed = toolbarUi->route(mappedInput, /*withLongPress=*/overlay == Overlay::Text);
 
   // --- Toolbar ---
   if (overlay == Overlay::Toolbar) {
@@ -3105,43 +3367,15 @@ void EpubReaderActivity::handleOverlayInput() {
 
   // --- Panels (Contents / Text / More) ---
   const int count = overlay == Overlay::Contents ? epub->getTocItemsCount()
-                    : overlay == Overlay::Text   ? kTextRowCount
+                    : overlay == Overlay::Text   ? textCellCount()
                                                  : static_cast<int>(moreItems.size());
   const int pageRows = std::max(1, toolbarUi->visibleRows());
 
-  // Activate the highlighted row: change a value / jump to a chapter / run an
-  // action. Shared by the Confirm button and a row tap.
-  const auto activateRow = [this, count, &fastRedraw] {
+  // Activate the highlighted Contents / More row: jump to a chapter / run an
+  // action. Shared by the Confirm button and a row tap (Text has its own cells).
+  const auto activateRow = [this, count] {
     if (panelIndex < 0 || panelIndex >= count) return;
-    if (overlay == Overlay::Text) {
-      if (panelIndex == 0) {
-        // Full font picker (built-in + SD fonts, live preview) -- the same
-        // screen Settings uses; a popup cannot scroll a long font list.
-        overlay = Overlay::None;
-        overlayPopup.dismiss();
-        discardOverlayPage();
-        {
-          RenderLock lock;  // the picker paints the framebuffer next
-          settleOverlayRefresh();
-        }
-        startChildActivity(std::make_unique<TextSettingsActivity>(renderer, mappedInput, &sdFontSystem.registry(),
-                                                                  TextSettingsActivity::Tab::Family),
-                           [this](const ActivityResult&) {
-                             applyReaderTextSettings();
-                             overlay = Overlay::Text;  // back to the Text panel
-                             panelIndex = 0;
-                             if (toolbarUi) toolbarUi->begin();  // the picker drew its own FUI screen
-                             requestUpdate();                    // re-render page + Text panel
-                           });
-      } else if (panelIndex == kTextRowFocusReading) {
-        // Focus Reading is a genuine on/off: a tap toggles and applies live.
-        SETTINGS.focusReadingEnabled = SETTINGS.focusReadingEnabled ? 0 : 1;
-        applyTextSettingLive();
-      } else {
-        // Enum rows open the Settings-style option picker.
-        showTextRowPopup(panelIndex);
-      }
-    } else if (overlay == Overlay::Contents) {
+    if (overlay == Overlay::Contents) {
       const auto item = epub->getTocItem(panelIndex);
       if (item.spineIndex != -1) {
         RenderLock lock;
@@ -3209,6 +3443,13 @@ void EpubReaderActivity::handleOverlayInput() {
       return;
     }
     case ReaderToolbarUi::Event::Row:
+      if (overlay == Overlay::Text) {
+        // Text grid cell (value = TextCell); a long-press opens its value list.
+        panelIndex = routed.value;
+        panelCursorShown = false;
+        activateTextCell(routed.value, routed.longPress);
+        return;
+      }
       // A tap on the right-edge strip pages the sheet instead (upper half =
       // previous page, lower half = next): swipes are unreliable on etched
       // glass, and a long contents list needs a fast way through.
@@ -3228,7 +3469,8 @@ void EpubReaderActivity::handleOverlayInput() {
   // routed (without dispatching -- too much travel for a tap) and the gesture
   // would otherwise never be seen.
   const auto swipe = mappedInput.wasSwipe();
-  if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
+  if (overlay != Overlay::Text &&
+      (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down)) {
     pageList(swipe == MappedInputManager::SwipeDir::Up ? 1 : -1);
     return;
   }
@@ -3236,6 +3478,44 @@ void EpubReaderActivity::handleOverlayInput() {
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     dismissPanel();
+    return;
+  }
+
+  // Text grid: Confirm steps the cell under the cursor, a Confirm hold opens
+  // its value list (wasLongPressed swallows the release that ends the hold).
+  // Left/Right walk the cells in reading order, Up/Down change row.
+  if (overlay == Overlay::Text) {
+    if (mappedInput.wasLongPressed(MappedInputManager::Button::Confirm, TEXT_CELL_HOLD_MS)) {
+      panelCursorShown = true;
+      activateTextCell(panelIndex, true);
+      return;
+    }
+    if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+      if (!panelCursorShown) {
+        // Touch boards hide the cursor until a button is used: the first
+        // Confirm shows where it is instead of changing a setting unseen.
+        panelCursorShown = true;
+        fastRedraw();
+        return;
+      }
+      activateTextCell(panelIndex, false);
+      return;
+    }
+    int next = -1;
+    if (mappedInput.wasReleased(MappedInputManager::Button::Left)) {
+      next = ButtonNavigator::previousIndex(panelIndex, count);
+    } else if (mappedInput.wasReleased(MappedInputManager::Button::Right)) {
+      next = ButtonNavigator::nextIndex(panelIndex, count);
+    } else if (mappedInput.wasReleased(MappedInputManager::Button::Up)) {
+      next = toolbarUi->textCellInRow(panelIndex, -1, TILE_COUNT);
+    } else if (mappedInput.wasReleased(MappedInputManager::Button::Down)) {
+      next = toolbarUi->textCellInRow(panelIndex, 1, TILE_COUNT);
+    }
+    if (next >= 0) {
+      panelIndex = next;
+      panelCursorShown = true;
+      fastRedraw();
+    }
     return;
   }
 

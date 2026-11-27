@@ -179,12 +179,11 @@ int UITheme::getProgressBarHeight() {
 }
 
 int UITheme::getTopStatusBarHeight() {
-  const ThemeMetrics metrics = UITheme::getInstance().getMetrics();
   const auto sb = SETTINGS.statusBarSpec();
   // Same hardware-agnostic reservation rule as the bottom lane: a clock-only
   // top lane still reserves its line on a board without an RTC, so pagination
   // never depends on the probe result.
-  return sb.topLaneVisible(true) ? metrics.statusBarVerticalMargin : 0;
+  return sb.topLaneVisible(true) ? BaseTheme::TOP_LANE_HEIGHT : 0;
 }
 
 // Centered text implementation that takes the safe area into account

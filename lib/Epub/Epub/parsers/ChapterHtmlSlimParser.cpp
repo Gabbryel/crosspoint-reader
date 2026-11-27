@@ -372,10 +372,8 @@ int ChapterHtmlSlimParser::lastLineGlyphBottom() const {
   if (!currentPage || currentPage->elements.empty()) return 0;
   const PageElement& last = *currentPage->elements.back();
   if (last.getTag() != TAG_PageLine) return 0;
-  const TextBlock& line = *static_cast<const PageLine&>(last).getBlock();
-  const int lineFontId = line.blockFontId(fontId);
-  return last.yPos + renderer.getLineHeight(lineFontId) + line.extraAscent(renderer, fontId) +
-         line.getRubyShift(renderer.getFontAscenderSize(lineFontId));
+  const auto& line = static_cast<const PageLine&>(last);
+  return line.glyphBottom(renderer, line.getBlock()->blockFontId(fontId), fontId);
 }
 
 void ChapterHtmlSlimParser::openBoxScope(BlockStyle& ownStyle, const CssStyle& cssStyle) {

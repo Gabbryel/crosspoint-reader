@@ -477,7 +477,11 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
   pages.reserve(CLIP_SELECTION_PAGE_WINDOW);
   for (int pageOffset = 0; pageOffset < CLIP_SELECTION_PAGE_WINDOW && pageNumber + pageOffset < pageCount;
        ++pageOffset) {
-    auto page = section->loadPage(pageNumber + pageOffset);
+    std::unique_ptr<Page> page;
+    {
+      RenderLock lock;
+      page = loadCenteredPage(pageNumber + pageOffset);
+    }
     if (!page) break;
     if (pageOffset == 0 && initialX >= 0 && CLIPPINGS.hasClippings()) {
       RenderLock lock;
@@ -548,7 +552,11 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
       return;
     }
     if (clipping.action == ClippingResult::Action::Lookup) {
-      auto page = section ? section->loadPage(section->currentPage) : nullptr;
+      std::unique_ptr<Page> page;
+      if (section) {
+        RenderLock lock;
+        page = loadCenteredPage(section->currentPage);
+      }
       if (!page) {
         LOG_ERR("CLIP", "Failed to load lookup page");
         requestUpdate();
@@ -594,7 +602,11 @@ void EpubReaderActivity::openFootnoteSelect(const bool reopenMenuOnCancel) {
     return;
   }
 
-  auto page = section->loadPage(section->currentPage);
+  std::unique_ptr<Page> page;
+  {
+    RenderLock lock;
+    page = loadCenteredPage(section->currentPage);
+  }
   if (!page) return;
 
   int orientedMarginTop, orientedMarginRight, orientedMarginBottom, orientedMarginLeft;
@@ -1906,7 +1918,7 @@ void EpubReaderActivity::renderBook() {
   updateBookmarkFlag();
 
   {
-    auto p = section->loadPage(section->currentPage);
+    auto p = loadCenteredPage(section->currentPage);
     if (!p) {
       LOG_ERR("ERS", "Failed to load page from SD - clearing section cache");
       automaticPageTurnActive = false;
@@ -2447,6 +2459,22 @@ int EpubReaderActivity::readerTopInset() {
   // The lane sits inside the screen margin when the margin is already taller
   // than the lane, exactly like the bottom status bar reservation.
   return std::max<int>(SETTINGS.screenMargin, UITheme::getInstance().getTopStatusBarHeight());
+}
+
+// Pagination fills from the top, so a full page ends with some slack at the bottom.
+// Split slack of up to two lines above and below. Pages with more slack (chapter ends, pushed
+// images) stay top-aligned so short pages do not float mid-screen. Every visible draw or
+// hit-test path loads pages through here, so links and word boxes move with the text.
+// Caller holds the render lock (contentBottom may load font variants).
+std::unique_ptr<Page> EpubReaderActivity::loadCenteredPage(const int pageNumber) {
+  auto page = section ? section->loadPage(pageNumber) : nullptr;
+  if (!page || buildViewportHeight == 0) return page;
+  const int fontId = SETTINGS.getReaderFontId();
+  const int slack = static_cast<int>(buildViewportHeight) - page->contentBottom(renderer, fontId);
+  if (slack > 1 && slack <= 2 * renderer.getLineHeight(fontId)) {
+    page->shiftDown(static_cast<int16_t>(slack / 2));
+  }
+  return page;
 }
 
 int EpubReaderActivity::estimatedPagesLeftInBook() const {

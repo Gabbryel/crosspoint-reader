@@ -41,6 +41,8 @@ class PageLine final : public PageElement {
   PageLine(std::unique_ptr<TextBlock> block, const int16_t xPos, const int16_t yPos)
       : PageElement(xPos, yPos), block(std::move(block)) {}
   const TextBlock* getBlock() const { return block.get(); }
+  // Lowest row the line's glyphs reach (page coordinates), with lineFontId as the measured font.
+  int glyphBottom(const GfxRenderer& renderer, int lineFontId, int sectionFontId) const;
   void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
   bool serialize(HalFile& file) override;
   PageElementTag getTag() const override { return TAG_PageLine; }
@@ -69,6 +71,7 @@ class PageHorizontalRule final : public PageElement {
  public:
   PageHorizontalRule(uint16_t width, uint8_t thickness, const int16_t xPos, const int16_t yPos)
       : PageElement(xPos, yPos), width(width), thickness(thickness) {}
+  uint8_t getThickness() const { return thickness; }
 
   void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
   bool serialize(HalFile& file) override;
@@ -114,6 +117,7 @@ class PageBorderBox final : public PageElement {
         height(height),
         sides{sides[0], sides[1], sides[2], sides[3]},
         shaded(shaded) {}
+  uint16_t getHeight() const { return height; }
   void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
   bool serialize(HalFile& file) override;
   PageElementTag getTag() const override { return TAG_PageBorderBox; }
@@ -169,6 +173,12 @@ class Page {
   void renderWithImagePlaceholders(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) const;
   bool serialize(HalFile& file) const;
   static std::unique_ptr<Page> deserialize(HalFile& file);
+
+  // Lowest pixel row the page's content reaches, relative to the page top (0 when empty).
+  // May load font variants: call with the render lock held.
+  int contentBottom(const GfxRenderer& renderer, int fontId) const;
+  // Moves every element and link down by dy pixels.
+  void shiftDown(int16_t dy);
 
   // Check if page contains any images (used to force full refresh)
   bool hasImages() const {

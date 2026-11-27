@@ -974,11 +974,9 @@ void BaseTheme::drawTopStatusBar(const GfxRenderer& renderer, const TopLane& lan
   renderer.getOrientedViewableTRBL(&orientedMarginTop, &orientedMarginRight, &orientedMarginBottom,
                                    &orientedMarginLeft);
 
-  // The lane is statusBarVerticalMargin tall (see UITheme::getTopStatusBarHeight);
-  // centre the small font's line inside it.
-  const int laneHeight = metrics.statusBarVerticalMargin;
-  const int lineHeight = renderer.getLineHeight(SMALL_FONT_ID);
-  const int textY = orientedMarginTop + std::max(0, (laneHeight - lineHeight) / 2);
+  // Bottom-align the line in the lane so the gap sits against the bezel (see TOP_LANE_HEIGHT).
+  const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
+  const int textY = orientedMarginTop + std::max(TOP_LANE_TEXT_GAP, TOP_LANE_HEIGHT - lineHeight);
 
   // Mirror the bottom lane's corner handling so the clusters never sit on a rounded corner.
   const int corner = BoardConfig::ACTIVE.cornerRadius;
@@ -994,22 +992,22 @@ void BaseTheme::drawTopStatusBar(const GfxRenderer& renderer, const TopLane& lan
       char leftBuf[32];
       snprintf(leftBuf, sizeof(leftBuf), "%s  %02d.%02d.%04d", timeBuf, local.tm_mday, local.tm_mon + 1,
                local.tm_year + 1900);
-      renderer.drawText(SMALL_FONT_ID, leftX, textY, leftBuf);
+      renderer.drawText(UI_10_FONT_ID, leftX, textY, leftBuf);
     }
   }
 
   // Right cluster: pages left in the book, or "Page X / Y" of the whole book. "~" marks an estimate.
   char rightBuf[48] = {};
   if (sb.topShowsBookPage() && lane.bookPage > 0 && lane.bookTotal > 0) {
-    snprintf(rightBuf, sizeof(rightBuf), "%s%s %d / %d", lane.bookEstimated ? "~" : "", tr(STR_PAGE_WORD), lane.bookPage,
-             lane.bookTotal);
+    snprintf(rightBuf, sizeof(rightBuf), "%s%s %d / %d", lane.bookEstimated ? "~" : "", tr(STR_PAGE_WORD),
+             lane.bookPage, lane.bookTotal);
   } else if (sb.topShowsPagesLeft() && lane.pagesLeft >= 0) {
     snprintf(rightBuf, sizeof(rightBuf), "%s%d %s", lane.pagesLeftEstimated ? "~" : "", lane.pagesLeft,
              tr(STR_PAGES_LEFT_WORDS));
   }
   if (rightBuf[0] != '\0') {
-    const int w = renderer.getTextWidth(SMALL_FONT_ID, rightBuf);
-    renderer.drawText(SMALL_FONT_ID, rightX - w, textY, rightBuf);
+    const int w = renderer.getTextWidth(UI_10_FONT_ID, rightBuf);
+    renderer.drawText(UI_10_FONT_ID, rightX - w, textY, rightBuf);
   }
 }
 

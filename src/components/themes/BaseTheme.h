@@ -304,6 +304,10 @@ class BaseTheme {
     int bookTotal = -1;
     bool bookEstimated = true;
   };
+  // The lane uses UI_10_FONT_ID (24px line) below a gap that matches the bottom lane's
+  // distance from the bezel. Keep TOP_LANE_HEIGHT in step with that font.
+  static constexpr int TOP_LANE_TEXT_GAP = 4;
+  static constexpr int TOP_LANE_HEIGHT = TOP_LANE_TEXT_GAP + 24;
   static void drawTopStatusBar(const GfxRenderer& renderer, const TopLane& lane);
   static void drawHelpText(const GfxRenderer& renderer, Rect rect, const char* label);
   virtual void drawTextField(const GfxRenderer& renderer, Rect rect, const int textWidth, bool cursorMode = false,

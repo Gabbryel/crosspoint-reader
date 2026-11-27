@@ -258,6 +258,8 @@ class EpubReaderActivity final : public ReaderActivity {
   // page coordinates (layout, links, dictionary/footnote selection, clippings)
   // uses this.
   static int readerTopInset();
+  // section->loadPage(), with small bottom slack split above and below (see definition).
+  std::unique_ptr<Page> loadCenteredPage(int pageNumber);
   // Estimated pages left in the whole book (current chapter exact, the rest
   // extrapolated from this chapter's bytes-per-page). -1 when unknown.
   int estimatedPagesLeftInBook() const;
